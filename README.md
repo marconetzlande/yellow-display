@@ -4,6 +4,8 @@ Ein Touchdisplay für Home Assistant mit ESPHome. Es zeigt Raumklima, Energiefl�
 
 **Hardware** · ESP32-4827S043 mit ESP32-S3, 16 MiB Flash, 8 MiB Octal-PSRAM, RGB-LCD mit 480 × 272 Pixeln und GT911. Der CH340 nutzt UART0, der Touchsensor GPIO19 und GPIO20. Vergleiche bei anderen Board-Revisionen zuerst die Pinbelegung in [gelbes-panel.yaml](gelbes-panel.yaml).
 
+Für andere Boards, Touchcontroller und Auflösungen gibt es eine [Anleitung zur Portierung in AGENTS.md](AGENTS.md).
+
 ## Einrichtung unter Windows
 
 Du brauchst Python 3.11 und PowerShell. Noto Sans ist im Ordner [fonts](fonts/) enthalten. Öffne PowerShell im Projektordner. Die Kopierbefehle legen nur Dateien an, die noch fehlen.
