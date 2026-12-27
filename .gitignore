@@ -1,0 +1,22 @@
+.venv/
+.esphome/
+*.bin
+*.log
+secrets.yaml
+*.key
+entities.yaml
+.codex-attachments/
+__pycache__/
+*.exe
+*.pdb
+*.obj
+*.elf
+*.map
+/.pio/
+/build/
+
+# Private archives, device-specific backup and early prototypes
+/v[0-9]*/
+/private/
+/backup.py
+/*.stl

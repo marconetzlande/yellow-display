@@ -1,0 +1,40 @@
+name: Panel tests
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements.txt
+      - name: Validate example configuration
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          Copy-Item secrets.example.yaml secrets.yaml
+          Copy-Item entities.example.yaml entities.yaml
+          python -m esphome config gelbes-panel.yaml
+
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test panel logic
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic tests/test_panel.cpp -o "$RUNNER_TEMP/test_panel"
+          "$RUNNER_TEMP/test_panel"
+      - name: Rebuild and compare print models
+        run: |
+          python3 3d-print/clipblende.py
+          python3 3d-print/passprobe.py
+          git diff --exit-code -- 3d-print
