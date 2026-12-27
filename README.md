@@ -1,6 +1,6 @@
 # Gelbes Panel
 
-Ein Touchdisplay für Home Assistant mit ESPHome. Es zeigt Raumklima, Energieflüsse und Batteriedaten, steuert Licht und Heizung und meldet das Ende eines Waschgangs sowie eine niedrige Autobatteriespannung.
+Ein Touchdisplay mit ESPHome. Es zeigt verschiedene Daten aus Home Assistant.
 
 **Hardware** · ESP32-4827S043 mit ESP32-S3, 16 MiB Flash, 8 MiB Octal-PSRAM, RGB-LCD mit 480 × 272 Pixeln und GT911. Der CH340 nutzt UART0, der Touchsensor GPIO19 und GPIO20. Vergleiche bei anderen Board-Revisionen zuerst die Pinbelegung in [gelbes-panel.yaml](gelbes-panel.yaml).
 
@@ -56,12 +56,21 @@ Bei 272 Bildzeilen muss die Zeilenzahl des DMA-Puffers die Bildhöhe ohne Rest t
 
 Füge `gelbes-panel.local` über die ESPHome-Integration in Home Assistant hinzu und gib den API-Schlüssel ein. Prüfe die Zielgeräte und erlaube dem Panel in der Integration Home-Assistant-Aktionen für Licht und Heizung.
 
-Für spätere Updates führe den Build und danach den Upload in derselben PowerShell-Sitzung aus.
+## OTA-Update über WLAN
 
-```powershell
-.\build.ps1
-.\.venv\Scripts\python.exe -m esphome upload gelbes-panel.yaml --device gelbes-panel.local
-```
+Nach dem ersten Flashen über USB kannst du neue Firmware direkt über WLAN übertragen (Over-the-Air, kurz OTA). Das Panel braucht dafür nur Strom und eine Netzwerkverbindung zum PC. Ein USB-Datenkabel ist nicht mehr nötig.
+
+1. Prüfe, ob das Panel im WLAN erreichbar ist. Behalte in `secrets.yaml` das `ota_password` der installierten Firmware bei. ESPHome liest es beim Upload automatisch aus. Der `api_key` dient der Verbindung zu Home Assistant.
+2. Öffne PowerShell im Projektordner. Baue die Firmware nach jeder Änderung neu. Führe den Upload erst nach erfolgreichem Build im selben Fenster aus, damit ESPHome den von `build.ps1` gesetzten Build-Pfad verwendet.
+
+   ```powershell
+   .\build.ps1
+   .\.venv\Scripts\python.exe -m esphome upload gelbes-panel.yaml --device gelbes-panel.local
+   ```
+
+3. Lass das Panel während der Übertragung am Strom. Es startet nach dem Upload automatisch neu. Prüfe danach die Verbindung zu Home Assistant und die geänderte Funktion.
+
+**Falls der Upload scheitert**, ersetze `gelbes-panel.local` hinter `--device` durch die aktuelle IP-Adresse des Panels aus dem Router. Bei einem Passwortfehler prüfe das bisherige OTA-Passwort. Ist es verloren oder kommt das Panel nicht mehr ins WLAN, kannst du die Firmware wie bei der Erstinstallation über USB aufspielen.
 
 Halte `secrets.yaml`, `entities.yaml`, Firmware, Flash-Sicherungen, Build-Verzeichnisse und Protokolle privat. Auch die Firmware kann Zugangsdaten enthalten.
 

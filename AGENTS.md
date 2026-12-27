@@ -145,3 +145,24 @@ Werte und Meldungen mit Noto Sans aus [fonts](fonts/), einschließlich
    offene Hardwaretests. Prüfe bei einer neuen Platinenform auch die Maße,
    Clippositionen und Anschlüsse in [3d-print](3d-print/). Veröffentliche
    keine lokalen YAML-Dateien, Flash-Abbilder, Firmware oder Geräteprotokolle.
+
+## 6. OTA-Updates nach dem ersten USB-Flash
+
+Erhalte beim Portieren den `wifi`-Block und unter `ota` die Plattform
+`esphome` mit `password: !secret ota_password`. Beide müssen bereits in
+der per USB installierten Firmware aktiv sein. Prüfe vor dem ersten
+WLAN-Update, ob das richtige Panel nach einem Kaltstart erreichbar ist.
+
+1. Verwende die YAML-Datei des Zielboards und dessen Build-Verfahren aus
+   Abschnitt 5. Behalte das bisherige OTA-Passwort bei. Verwende für die
+   Referenz die [OTA-Anleitung in der README](README.md#ota-update-über-wlan).
+2. Lade nach erfolgreichem Build in derselben PowerShell-Sitzung die Firmware
+   mit `.\.venv\Scripts\python.exe -m esphome upload <datei.yaml> --device <ziel>`
+   hoch. Ersetze `<ziel>` durch den **aktuell auf dem Gerät aktiven**
+   Hostnamen mit `.local` oder die geprüfte IP-Adresse. Das gilt auch, wenn
+   der neue Build den Gerätenamen ändert. Lass ESPHome die OTA-Datei auswählen.
+   Die Datei `*.factory.bin` im Projektordner ist für die Erstinstallation.
+3. Prüfe nach dem automatischen Neustart die neue Funktion, die Verbindung zu
+   Home Assistant, Bild und Touch. Dokumentiere Build, Übertragung und
+   Gerätetest getrennt. Falls WLAN oder OTA-Zugang ausfallen, verwende den
+   zuvor geprüften USB-Weg zur Wiederherstellung.
