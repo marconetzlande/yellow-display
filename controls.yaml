@@ -1,0 +1,326 @@
+esphome:
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          panel::navigate(id(home_page).active_index().value_or(0), millis());
+          panel::controls_ready=true;
+          if(!id(restore_power).state && !id(backlight).remote_values.is_on())
+            id(backlight).turn_on().perform();
+          panel::touched=millis();
+      - script.execute: apply_brightness
+      - script.execute: sync_panel
+
+api:
+  actions:
+    - action: meldung
+      variables:
+        nachricht: string
+        prioritaet: int
+        dauer: int
+      then:
+        - lambda: |-
+            if (prioritaet<0 || prioritaet>2 || dauer<0 || dauer>86400) {
+              ESP_LOGW("panel","Ungültige Priorität oder Dauer");
+              return;
+            }
+            id(show_message).execute(nachricht,prioritaet,dauer);
+
+select:
+  - platform: template
+    name: Seite
+    id: current_page
+    options: &pages [Start, Energie, Kurven, Heizung, Licht, Info, Batterie, Zellstatus, Rollos]
+    set_action:
+      - lambda: panel::navigate(id(current_page).index_of(x).value_or(0),millis());
+      - script.execute: sync_panel
+  - platform: template
+    name: Startseite
+    entity_category: config
+    id: home_page
+    options: *pages
+    optimistic: true
+    restore_value: true
+    initial_option: Start
+  - platform: template
+    name: Prioritaet
+    entity_category: config
+    id: priority_setting
+    options: [Information, Warnung, Alarm]
+    optimistic: true
+    initial_option: Information
+
+datetime:
+  - platform: template
+    type: time
+    name: Nachtbeginn
+    id: night_start
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_value: "22:00:00"
+  - platform: template
+    type: time
+    name: Nachtende
+    id: night_end
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_value: "07:00:00"
+
+number:
+  - platform: template
+    name: Abschaltverzoegerung
+    id: off_delay
+    entity_category: config
+    unit_of_measurement: s
+    min_value: 0
+    max_value: 86400
+    step: 1
+    mode: box
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+  - platform: template
+    name: Wechselintervall
+    id: cycle_time
+    entity_category: config
+    unit_of_measurement: s
+    min_value: 5
+    max_value: 3600
+    step: 1
+    mode: box
+    optimistic: true
+    restore_value: true
+    initial_value: 15
+  - platform: template
+    name: Bedienpause
+    id: manual_pause
+    entity_category: config
+    unit_of_measurement: s
+    min_value: 0
+    max_value: 3600
+    step: 1
+    mode: box
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+  - platform: template
+    name: Sperrdauer
+    id: lock_time
+    entity_category: config
+    unit_of_measurement: s
+    min_value: 10
+    max_value: 600
+    step: 1
+    mode: box
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+  - platform: template
+    name: Taghelligkeit
+    entity_category: config
+    id: day_percent
+    unit_of_measurement: "%"
+    min_value: 1
+    max_value: 100
+    step: 1
+    optimistic: true
+    restore_value: true
+    initial_value: 100
+    on_value:
+      - script.execute: apply_brightness
+  - platform: template
+    name: Nachthelligkeit
+    entity_category: config
+    id: night_level
+    unit_of_measurement: "%"
+    min_value: 1
+    max_value: 100
+    step: 1
+    optimistic: true
+    restore_value: true
+    initial_value: 22
+  - platform: template
+    name: Timeout
+    entity_category: config
+    id: night_timeout
+    unit_of_measurement: s
+    min_value: 1
+    max_value: 3600
+    step: 1
+    optimistic: true
+    restore_value: true
+    initial_value: 30
+  - platform: template
+    name: Rueckkehr
+    entity_category: config
+    id: return_time
+    unit_of_measurement: s
+    min_value: 0
+    max_value: 3600
+    step: 1
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+  - platform: template
+    name: Meldedauer
+    entity_category: config
+    id: message_time
+    unit_of_measurement: s
+    min_value: 0
+    max_value: 86400
+    step: 1
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+
+switch:
+  - platform: template
+    name: Displayzustand wiederherstellen
+    id: restore_power
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+  - platform: template
+    name: Automatik
+    entity_category: config
+    id: rotate_pages
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: panel::page_since=millis();
+  - platform: template
+    name: Touchsperre
+    id: touch_lock
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    on_turn_on:
+      - lambda: panel::lock_start=millis(); panel::holding=false;
+    on_turn_off:
+      - lambda: panel::holding=false;
+
+button:
+  - platform: template
+    name: Zur Startseite
+    on_press:
+      - lambda: panel::navigate(id(home_page).active_index().value_or(0),millis());
+      - script.execute: sync_panel
+  - platform: template
+    name: Aufwecken
+    on_press:
+      - script.execute: wake_panel
+  - platform: template
+    name: Meldung loeschen
+    on_press:
+      - lambda: |-
+          int i=panel::highest_custom();
+          if(i>=0) panel::messages[i].body.clear();
+      - script.execute: sync_panel
+
+text:
+  - platform: template
+    name: Meldung
+    id: custom_text
+    mode: text
+    max_length: 80
+    set_action:
+      - lambda: id(show_message).execute(x,id(priority_setting).active_index().value_or(0),id(message_time).state);
+
+binary_sensor:
+  - platform: template
+    name: Aktiv
+    id: recent_touch
+  - platform: template
+    name: Gedimmt
+    id: is_dimmed
+  - platform: template
+    name: Meldung aktiv
+    id: has_message
+
+text_sensor:
+  - platform: template
+    name: Meldungsquellen
+    id: alert_sources
+    update_interval: never
+  - platform: template
+    name: Aktive Seite
+    id: page_name
+    update_interval: never
+
+  - platform: template
+    name: Letzte Beruehrung
+    id: touch_time
+    update_interval: never
+
+event:
+  - platform: template
+    name: Bestaetigung
+    id: acknowledged
+    event_types: [meldung, waschmaschine, autobatterie]
+  - platform: template
+    name: Touch
+    id: touch_event
+    event_types: [aufwecken, navigation, batterie, zellstatus, kurven, licht, heizung, rollos, ok, beruehrung]
+
+script:
+  - id: apply_brightness
+    then:
+      - lambda: |-
+          auto &light=id(backlight).remote_values;
+          if(!panel::controls_ready || !light.is_on()) return;
+          float target=panel::brightness_target(id(day_percent).state,id(night_level).state,panel::dimmed);
+          if(fabsf(light.get_brightness()-target)<0.001f) return;
+          auto call=id(backlight).turn_on();
+          call.set_brightness(target);
+          call.perform();
+  - id: wake_panel
+    then:
+      - lambda: |-
+          panel::touched=panel::page_since=millis();
+          auto call=id(backlight).turn_on();
+          call.set_brightness(id(day_percent).state/100.f);
+          call.perform();
+          panel::dimmed=false;
+          id(is_dimmed).publish_state(false);
+  - id: show_message
+    parameters:
+      body: string
+      level: int
+      seconds: int
+    then:
+      - lambda: |-
+          if(!panel::custom(level)) return;
+          panel::messages[level].show(body,level,seconds,millis());
+          panel::drawn_view=-1;
+          if(level==2 && panel::messages[level].active()) {
+            panel::detail=-1;
+            panel::list_offset=0;
+            id(wake_panel).execute();
+          }
+      - script.execute: sync_panel
+  - id: sync_panel
+    then:
+      - lambda: |-
+          using namespace panel;
+          // Netzansicht can run its off action before the display is ready.
+          if(!controls_ready) return;
+          const size_t index=view_index();
+          if(!id(current_page).has_index(index)) return;
+          if(!id(current_page).has_state() || id(current_page).active_index().value_or(9)!=index)
+            id(current_page).publish_state(index);
+          const char *label=id(current_page).option_at(index);
+          if(id(page_name).state!=label) id(page_name).publish_state(label);
+          if(id(energy).state!=(page==1)) id(energy).publish_state(page==1);
+          normalize_list();
+          const int top=highest_custom();
+          const std::string body=top>=0?messages[top].body:"";
+          if(!id(custom_text).has_state() || id(custom_text).state!=body) id(custom_text).publish_state(body);
+          const auto names=sources();
+          if(id(alert_sources).state!=names) id(alert_sources).publish_state(names);
+          id(has_message).publish_state(notice()>0);
+          id(is_dimmed).publish_state(dimmed && id(backlight).remote_values.is_on());
+          if(has_touch && millis()-last_touch>=30000) has_touch=false;
+          id(recent_touch).publish_state(has_touch);
+          if(drawn_view!=view_index() || drawn_mask!=alert_mask())
+            id(screen).update();

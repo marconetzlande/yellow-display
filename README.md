@@ -24,7 +24,7 @@ Trage in `secrets.yaml` die WLAN-Daten, einen eigenen API-Schlüssel und ein eig
 .\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
-Ersetze in `entities.yaml` die Beispielwerte durch die Entitäts-IDs aus Home Assistant. Die Schlüssel links bleiben gleich. Für Licht und Heizung verwendet das Panel dieselben IDs zum Lesen und Steuern. Die Raumnamen auf dem Bildschirm stehen direkt in der YAML-Datei.
+Ersetze in `entities.yaml` die Beispielwerte durch die Entitäts-IDs aus Home Assistant. Die Schlüssel links bleiben gleich. Für Licht, Heizung und Rollläden verwendet das Panel dieselben IDs zum Lesen und Steuern. Die Raumnamen auf dem Bildschirm stehen direkt in der YAML-Datei.
 
 | Einträge in [entities.example.yaml](entities.example.yaml) | Erwartete Werte |
 |---|---|
@@ -33,8 +33,11 @@ Ersetze in `entities.yaml` die Beispielwerte durch die Entitäts-IDs aus Home As
 | `battery_soc`, `battery_v`, `battery_a`, `charged_kwh`, `discharged_kwh` | %, V, A und zwei Energiezähler in kWh |
 | `cell_min_v`, `cell_max_v`, `battery_temp`, `cell_alarm` | V, V, °C und `no_alarm`, `warning` oder `alarm` |
 | `heat_*`, `lamp_*` | Vier Thermostate mit `current_temperature` und `temperature` sowie sechs Leuchten |
+| `cover_living`, `cover_bedroom`, `cover_bath` | Rollläden mit Auf, Stopp und Ab |
 | `washer_running`, `washer_w` | Statushelfer mit `on` und `off` sowie Leistung in W |
-| `car_raw`, `car_alarm` | Spannung in Hundertstel Volt und Automation mit Attribut `last_triggered` |
+| `car_v`, `car_alarm` | Spannung in Volt und Automation mit Attribut `last_triggered` |
+
+**Update einer älteren Installation** – Ergänze die drei `cover_*`-Einträge in deiner lokalen `entities.yaml`. Ersetze `car_raw` durch `car_v` und wähle einen Sensor in Volt. Die Firmware teilt den Messwert nicht mehr durch 100.
 
 ## Firmware bauen und installieren
 
@@ -54,7 +57,7 @@ Bei 272 Bildzeilen muss die Zeilenzahl des DMA-Puffers die Bildhöhe ohne Rest t
 .\.venv\Scripts\python.exe -m esphome upload gelbes-panel.yaml --device COM3
 ```
 
-Füge `gelbes-panel.local` über die ESPHome-Integration in Home Assistant hinzu und gib den API-Schlüssel ein. Prüfe die Zielgeräte und erlaube dem Panel in der Integration Home-Assistant-Aktionen für Licht und Heizung.
+Füge `gelbes-panel.local` über die ESPHome-Integration in Home Assistant hinzu und gib den API-Schlüssel ein. Prüfe die Zielgeräte und erlaube dem Panel in der Integration Home-Assistant-Aktionen für Licht, Heizung und Rollläden.
 
 ## OTA-Update über WLAN
 
@@ -77,7 +80,7 @@ Halte `secrets.yaml`, `entities.yaml`, Firmware, Flash-Sicherungen, Build-Verzei
 
 ## Bedienung
 
-Die Leiste am unteren Rand öffnet sechs Seiten. Oben zeigt ein grüner Punkt die Verbindung zu Home Assistant an.
+Die Leiste am unteren Rand öffnet sieben Seiten. Oben zeigt ein grüner Punkt die Verbindung zu Home Assistant an.
 
 - **Start** zeigt oben Wohnungs- und Außentemperatur, relative Luftfeuchte und CO₂. Unten stehen Solarleistung, AC-Verbrauch, Netz und Ladestand. Tippe auf die Batterie unten rechts, um die Details zu öffnen.
 - **Energie** zeigt die vier Leistungen für PV, Haus, Batterie und Netz. Ein Tipp auf die Übersicht öffnet die Batteriedetails. Mit der Taste Energie kommst du zurück zur Übersicht.
@@ -87,15 +90,59 @@ Die Leiste am unteren Rand öffnet sechs Seiten. Oben zeigt ein grüner Punkt di
 - **Kurven** zeigt wahlweise Solarleistung, Verbrauch, Batterieleistung oder Ladestand. Das Panel merkt sich 120 Werte im Abstand von 30 Sekunden. Nach einem Neustart beginnt die Aufzeichnung neu. Lücken stehen für Daten ohne gültigen Messwert.
 - **Heizung** zeigt je Raum Ist- und Solltemperatur. Minus und Plus ändern das Soll um 0,5 °C im Bereich 5 bis 30 °C. Im Wohnzimmer dient das Wandthermostat als Ziel. Das Panel wechselt den Heizmodus nicht. Zeitprogramme können Änderungen wieder überschreiben.
 - **Licht** schaltet Küchenzeile, Küchentisch, Schreibtisch, beide Deckenleuchten und den LED-Streifen auf der Terrasse. Gelb bedeutet an. Die Steuerung braucht die ESPHome-Freigabe für Home-Assistant-Aktionen.
-- **Info** zeigt Waschmaschine und Autobatterie. Das Panel teilt den Rohwert von `car_raw` durch 100. Der Sensor hat keine Einheit, die Skalierung ist aus der Warnschwelle 1260 für 12,60 V abgeleitet. Tippe auf das gelbe Banner, um die Seite zu öffnen. OK bestätigt die jeweilige Meldung nur am Panel.
+- **Info** zeigt Waschmaschine und Autobatterie. `car_v` liefert die Spannung direkt in Volt. Tippe auf das gelbe Banner, um die Seite zu öffnen. OK bestätigt die jeweilige Meldung nur am Panel.
+- **Rollos** zeigt den Zustand in Wohnzimmer, Schlafzimmer und Bad. Auf, Stopp und Ab steuern jeweils nur den Rollladen dieser Zeile. Bei fehlenden Daten zeigt das Panel `--` und sperrt die Tasten.
 
-Die Waschmeldung nutzt den Wechsel von `washer_running` von an auf aus bei weniger als 5 W. Die Autobatterie-Meldung nutzt den Zeitpunkt der Automation `car_alarm` und zusätzlich den Rohwert unter 1260 für fünf Minuten. Nach Bestätigung bleibt die Warnung für dieselbe Unterspannung stumm. Es findet kein Ladevorgang durch das Display statt. Meldungen liegen im Arbeitsspeicher. Bei einem Neustart oder einer unterbrochenen Verbindung kann das Panel Ereignisse verpassen.
+Die Waschmeldung nutzt den Wechsel von `washer_running` von an auf aus bei weniger als 5 W. Die Autobatterie-Meldung nutzt den Zeitpunkt der Automation `car_alarm` und zusätzlich eine Spannung unter 12,60 V für fünf Minuten. Nach Bestätigung bleibt die Warnung für dieselbe Unterspannung stumm. Es findet kein Ladevorgang durch das Display statt. Meldungen liegen im Arbeitsspeicher. Bei einem Neustart oder einer unterbrochenen Verbindung kann das Panel Ereignisse verpassen.
 
 ## Bedienung über Home Assistant
 
 - light.gelbes_panel_display regelt die Beleuchtung. Bei ausgeschaltetem Display weckt der erste Tipp das Panel.
 - switch.gelbes_panel_netzansicht öffnet die Energieübersicht oder kehrt zur Startseite zurück.
-- switch.gelbes_panel_nachtmodus aktiviert die Zeitautomatik. Zwischen 22 und 7 Uhr (Europe/Berlin) dimmt das Panel nach 30 Sekunden ohne Berührung auf höchstens 22 %. Der erste Tipp weckt es. Über den Schalter lässt sich die Automatik abschalten.
+- switch.gelbes_panel_nachtmodus aktiviert die Zeitautomatik. Zwischen 22 und 7 Uhr (Europe/Berlin) dimmt das Panel nach 30 Sekunden ohne Berührung auf höchstens 22 %. Beide Werte sind einstellbar. Der erste Tipp weckt es.
+
+### Seiten und Bedienung
+
+Die zusätzlichen Entitäten sind in [controls.yaml](controls.yaml) definiert. Die Namen in der Tabelle sind die Zusätze zum Gerätenamen Gelbes Panel.
+
+| Entität | Funktion |
+|---|---|
+| Seite | Öffnet Start, Energie, Kurven, Heizung, Licht, Info, Rollos, Batterie oder Zellstatus. Der Wert folgt auch der Touchbedienung. Netzansicht ist für alle drei Energieansichten an. |
+| Startseite | Seite nach einem Neustart und Ziel der automatischen Rückkehr. |
+| Rueckkehr | Sekunden seit der letzten Berührung oder Seitenwahl bis zur Rückkehr. 0 schaltet die Funktion aus. |
+| Automatik | Wechselt zwischen den sieben Hauptseiten und hat Vorrang vor der Rückkehr. In der Detailansicht einer eigenen Meldung pausieren beide Funktionen. |
+| Wechselintervall, Bedienpause | Standardmäßig wechselt die Seite alle 15 Sekunden. Nach einer Berührung pausiert der Wechsel für 60 Sekunden. Beide Zeiten sind einstellbar. |
+| Nachtbeginn, Nachtende | Legen das Zeitfenster für den Nachtmodus fest. Gleiche Uhrzeiten deaktivieren das Zeitfenster. |
+| Abschaltverzoegerung | Schaltet das Display nach der gewählten Anzahl Sekunden ohne Bedienung aus. 0 deaktiviert die Abschaltung. |
+| Taghelligkeit | Normale Helligkeit von 1 bis 100 %, anfangs 100 %. Der Regler von Display ändert diesen Wert ebenfalls, wenn das Panel an und die Dimmung aus ist. |
+| Timeout, Nachthelligkeit | Wartezeit in Sekunden und maximale Helligkeit in Prozent für den Nachtmodus. Bei Dimmung gilt der kleinere Wert aus Tag- und Nachthelligkeit. |
+| Aufwecken | Schaltet das Licht ein und beendet die Dimmung. |
+| Touchsperre, Sperrdauer | Sperrt die Bedienung für 10 bis 600 Sekunden. Zum Entsperren in Home Assistant ausschalten oder bei hellem Display oben links mindestens drei Sekunden drücken und loslassen. |
+
+Startseite, Rückkehr, Automatik, Timeout sowie Tag- und Nachthelligkeit bleiben nach einem Neustart erhalten. Du kannst die Taghelligkeit auch bei ausgeschaltetem Display ändern. Das Panel bleibt dabei aus. Beim Aufwecken gilt die neue Taghelligkeit.
+
+### Eigene Meldungen
+
+Wähle zuerst **Prioritaet** (Information, Warnung oder Alarm) und **Meldedauer** (0 bis 86400 Sekunden, 0 für unbegrenzt). Schreibe dann bis zu 80 Zeichen in **Meldung**. Ein Alarm weckt das Display. Eine neue Meldung ersetzt nur die Meldung derselben Priorität. Nicht unterstützte Zeichen erscheinen als Fragezeichen.
+
+Alternativ kannst du in den Entwicklerwerkzeugen von Home Assistant die Aktion direkt ausführen. Die Priorität ist 0 für Information, 1 für Warnung und 2 für Alarm.
+
+```yaml
+action: esphome.gelbes_panel_meldung
+data:
+  nachricht: "Testmeldung"
+  prioritaet: 0
+  dauer: 60
+```
+
+Tippe bei einer Meldung auf die Kopfzeile oder auf Info und wähle eine eigene Meldung aus, um den ganzen Text zu lesen. **OK** bestätigt die Meldung. **Meldung loeschen** entfernt die eigene Meldung mit der höchsten Priorität ohne Bestätigung. **Meldungsquellen** nennt alle aktiven Quellen. **Meldung aktiv** umfasst auch Waschmaschine und Autobatterie. Eigene Meldungen liegen nur im Arbeitsspeicher.
+
+### Aktivität und Ereignisse
+
+- **Aktiv** bleibt nach einer Berührung 30 Sekunden an. **Letzte Beruehrung** zeigt den Zeitpunkt als UTC-Text mit Sekundengenauigkeit, sobald die Uhr synchronisiert ist. Der Knopf Aufwecken zählt nicht als Berührung.
+- **Gedimmt** zeigt die automatische Dimmung an. **Aktive Seite** gibt die aktuelle Ansicht als Text aus.
+- **Touch** meldet den Bereich oder die Geste (`aufwecken`, `navigation`, `batterie`, `zellstatus`, `kurven`, `licht`, `heizung`, `rollos`, `ok`, `beruehrung`). Das Ereignis bestätigt keine Ausführung eines Befehls.
+- **Bestaetigung** meldet beim Tipp auf OK die Quelle (`meldung`, `waschmaschine` oder `autobatterie`).
 
 ## 3D-Druck
 

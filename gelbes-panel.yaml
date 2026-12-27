@@ -1,4 +1,6 @@
 substitutions: !include entities.yaml
+packages:
+  controls: !include controls.yaml
 
 esphome:
   includes: [panel.h]
@@ -42,8 +44,24 @@ light:
     output: lcd_pwm
     name: Display
     id: backlight
-    restore_mode: ALWAYS_ON
+    restore_mode: RESTORE_DEFAULT_ON
     default_transition_length: 200ms
+    on_state:
+      - lambda: |-
+          auto &light=id(backlight).remote_values;
+          if(!panel::controls_ready) return;
+          static float off_level=-1.f;
+          if(!light.is_on()) { off_level=light.get_brightness(); return; }
+          bool resumed=off_level==light.get_brightness();
+          if(off_level>=0.f) panel::touched=millis();
+          off_level=-1.f;
+          if(resumed || panel::dimmed) return;
+          float percent=std::max(1.f,roundf(light.get_brightness()*100.f));
+          if(percent!=id(day_percent).state) {
+            auto call=id(day_percent).make_call();
+            call.set_value(percent);
+            call.perform();
+          }
 
 sensor:
   - platform: homeassistant
@@ -101,7 +119,7 @@ sensor:
     id: v10
     internal: true
   - platform: homeassistant
-    entity_id: ${car_raw}
+    entity_id: ${car_v}
     id: v11
     internal: true
   - platform: homeassistant
@@ -163,6 +181,18 @@ sensor:
     internal: true
 
 text_sensor:
+  - platform: homeassistant
+    entity_id: ${cover_living}
+    id: shutter0
+    internal: true
+  - platform: homeassistant
+    entity_id: ${cover_bedroom}
+    id: shutter1
+    internal: true
+  - platform: homeassistant
+    entity_id: ${cover_bath}
+    id: shutter2
+    internal: true
   - platform: homeassistant
     entity_id: ${cell_alarm}
     id: imbalance
@@ -235,11 +265,14 @@ switch:
     optimistic: true
     restore_mode: ALWAYS_OFF
     turn_on_action:
-      - lambda: panel::energy_view=panel::EnergyView::Summary; panel::page=1;
+      - lambda: panel::navigate(1,millis());
+      - script.execute: sync_panel
     turn_off_action:
-      - lambda: panel::page=0;
+      - lambda: panel::navigate(0,millis());
+      - script.execute: sync_panel
   - platform: template
     name: Nachtmodus
+    entity_category: config
     id: night_mode
     optimistic: true
     restore_mode: RESTORE_DEFAULT_ON
@@ -265,24 +298,54 @@ interval:
               std::isfinite(spread_mv(id(cell_min).state,id(cell_max).state)) && !id(imbalance).state.empty()) {
             ESP_LOGI("cells","Min %.3f V max %.3f V delta %.0f mV, BMS %s, car %.2f V",
                      id(cell_min).state,id(cell_max).state,spread_mv(id(cell_min).state,id(cell_max).state),
-                     id(imbalance).state.c_str(),car_volts(id(v11).state));
+                     id(imbalance).state.c_str(),id(v11).state);
             cells_logged=true;
           }
           check_car(online?id(v11).state:NAN,millis());
           auto now=id(clock_ha).now();
-          bool night=id(night_mode).state && now.is_valid() && (now.hour>=22 || now.hour<7);
-          bool dim=night && millis()-touched>30000;
-          auto &light=id(backlight).remote_values;
-          if (!light.is_on()) { dimmed=false; return; }
-          if (dim!=dimmed) {
-            if (dim) day_level=light.get_brightness();
-            auto call=id(backlight).turn_on();
-            call.set_brightness(dim?std::min(day_level,0.22f):day_level);
-            call.perform();
-            dimmed=dim;
-          }
+          auto seconds=[](auto &t){return t.hour*3600+t.minute*60+t.second;};
+          const uint32_t tick=millis();
+          bool night=id(night_mode).state && now.is_valid() &&
+            night_window(seconds(now),seconds(*id(night_start)),seconds(*id(night_end)));
+          for(auto &m:messages) m.expire(tick);
+          if(id(touch_lock).state && elapsed(tick,lock_start,id(lock_time).state*1000))
+            id(touch_lock).turn_off();
+          if(!(notice() && page==5 && (detail>=0 || pause_rotation)))
+            idle_page(tick,id(rotate_pages).state,id(return_time).state*1000,id(home_page).active_index().value_or(0),
+                      id(cycle_time).state*1000,id(manual_pause).state*1000);
+          if(pause_rotation && tick-last_touch>=id(manual_pause).state*1000) pause_rotation=false;
+          dimmed=night && id(night_level).state<id(day_percent).state &&
+                 elapsed(tick,touched,id(night_timeout).state*1000);
+          if(id(backlight).remote_values.is_on() && elapsed(tick,touched,id(off_delay).state*1000))
+            id(backlight).turn_off().perform();
+      - script.execute: apply_brightness
+      - script.execute: sync_panel
 
 script:
+  - id: shutter_open
+    parameters:
+      target_id: string
+    then:
+      - homeassistant.action:
+          action: cover.open_cover
+          data:
+            entity_id: !lambda return target_id;
+  - id: shutter_stop
+    parameters:
+      target_id: string
+    then:
+      - homeassistant.action:
+          action: cover.stop_cover
+          data:
+            entity_id: !lambda return target_id;
+  - id: shutter_close
+    parameters:
+      target_id: string
+    then:
+      - homeassistant.action:
+          action: cover.close_cover
+          data:
+            entity_id: !lambda return target_id;
   - id: toggle_lamp
     parameters:
       idx: int
@@ -313,34 +376,88 @@ i2c:
 touchscreen:
   - platform: gt911
     reset_pin: 38
+    on_release:
+      - lambda: |-
+          if(panel::holding && id(touch_lock).state && panel::elapsed(millis(),panel::hold_start,3000))
+            id(touch_lock).turn_off();
+          panel::holding=false;
     on_touch:
       - lambda: |-
           using namespace panel;
-          touched=millis();
-          if (!id(backlight).remote_values.is_on()) { id(backlight).turn_on().perform(); return; }
-          if (dimmed) return;
-          int x=touch.x,y=touch.y;
-          if (x>=480 || y>=272) return;
-          if (y>=222 || (y<40 && notice())) {
-            energy_view=EnergyView::Summary;
-            page=y>=222?x/80:5;
-            if(id(energy).state!=(page==1)) id(energy).publish_state(page==1);
+          if(id(touch_lock).state) {
+            if(!id(backlight).remote_values.is_on() || dimmed) { id(wake_panel).execute(); return; }
+            holding=touch.x<160 && touch.y<40;
+            hold_start=millis();
             return;
           }
-          if (y<42 || y>=218) return;
+          touched=last_touch=page_since=millis();
+          pause_rotation=true;
+          has_touch=true;
+          auto now=id(clock_ha).utcnow();
+          if(now.is_valid()) id(touch_time).publish_state(now.strftime("%Y-%m-%dT%H:%M:%SZ"));
+          if (!id(backlight).remote_values.is_on() || dimmed) {
+            id(wake_panel).execute();
+            id(touch_event).trigger("aufwecken");
+            return;
+          }
+          int x=touch.x,y=touch.y;
+          if (x<0 || y<0 || x>=480 || y>=272) return;
+          if (y>=222 || (y<40 && notice())) {
+            navigate(y>=222?tab_at(x):5,millis());
+            id(touch_event).trigger("navigation");
+            return;
+          }
+          if (y<42 || y>=218) { id(touch_event).trigger("beruehrung"); return; }
+          if(drawn_view!=view_index() || drawn_mask!=alert_mask()) return;
           if (page==0 && x>=360 && x<474 && y>=132 && y<216) {
-            page=1; energy_view=EnergyView::Battery; id(energy).publish_state(true); return;
+            navigate(6,millis()); id(touch_event).trigger("batterie"); return;
           }
           if (page==1) {
             if (energy_view==EnergyView::Summary) energy_view=EnergyView::Battery;
             else if (y>=174) energy_view=x<240?EnergyView::Battery:EnergyView::Cells;
+            id(touch_event).trigger(view_index()==7?"zellstatus":"batterie");
             return;
           }
-          if (page==5 && x>=350) {
-            if (y<122 && wash_done) wash_done=false;
-            if (y>=128 && car) { car=false; car_ack=low; }
+          if (page==5) {
+            int hit=-1;
+            if(custom(detail)){
+              if(ok_hit(x,y,54,59)) hit=detail;
+              if(hit>=0 || ok_hit(x,y,142,59)) detail=-1;
+            } else if(highest_custom()>=0){
+              if(x>=380 && x<474 && y>=42 && y<216 && alert_at(3)>=0)
+                list_offset=list_offset?0:3;
+              else {
+                int row=alert_hit(x,y);
+                if(custom(row)) detail=row;
+                else if(x>=290) hit=row;
+              }
+            } else if(ok_hit(x,y,53,59)) hit=WASH;
+            else if(ok_hit(x,y,139,59)) hit=CAR;
+            if(custom(hit)){
+              messages[hit].body.clear(); id(acknowledged).trigger("meldung");
+            } else if (hit==WASH && wash_done) {
+              wash_done=false; id(acknowledged).trigger("waschmaschine");
+            } else if (hit==CAR && car) {
+              car=false; car_ack=low; id(acknowledged).trigger("autobatterie");
+            } else { id(touch_event).trigger("beruehrung"); return; }
+            id(touch_event).trigger("ok");
             return;
           }
+          if(page==6){
+            id(touch_event).trigger("rollos");
+            int hit=cover_hit(x,y);
+            if(!online || hit<0) return;
+            int row=hit/3, cmd=hit%3;
+            const char *targets[]={"${cover_living}","${cover_bedroom}","${cover_bath}"};
+            const auto &state=row==0?id(shutter0).state:row==1?id(shutter1).state:id(shutter2).state;
+            if(!cover_ready(state) || (cmd!=1 && millis()-last_command<850)) return;
+            if(cmd==0) id(shutter_open).execute(targets[row]);
+            else if(cmd==1) id(shutter_stop).execute(targets[row]);
+            else id(shutter_close).execute(targets[row]);
+            last_command=millis();
+            return;
+          }
+          id(touch_event).trigger(page==2?"kurven":page==3?"heizung":page==4?"licht":"beruehrung");
           if (page==2 && y>=170) {graph=x/120; return;}
           if (!online || millis()-last_command<850) return;
           if (page==4) {
@@ -356,7 +473,8 @@ touchscreen:
             float next=targets[row]+(x<406?-0.5f:0.5f);
             if (next>=5 && next<=30) { id(set_heat).execute(row,next); last_command=millis(); }
           }
-      - component.update: screen
+      - lambda: if (!id(touch_lock).state) panel::drawn_view=-1;
+      - script.execute: sync_panel
 
 display:
   - platform: mipi_rgb
@@ -396,25 +514,41 @@ display:
       };
       float v[]={id(v0).state,id(v1).state,id(v2).state,id(v3).state,id(v4).state,id(v5).state,id(v6).state,id(v7).state,id(v8).state,id(v9).state,id(v10).state,id(v11).state,id(v12).state};
       const char *energy_title=energy_view==EnergyView::Summary?"Energie":energy_view==EnergyView::Battery?"Batterie":"16 Zellen";
-      const char *titles[]={"Zuhause",energy_title,"Verlauf","Heizung","Licht","Info"};
-      const char *tabs[]={"Start","Energie","Kurven","Heizung","Licht","Info"};
+      const char *titles[]={"Zuhause",energy_title,"Verlauf","Heizung","Licht","Info","Rollos"};
+      const char *tabs[]={"Start","Energie","Kurven","Heizung","Licht","Info","Rollos"};
+      drawn_view=view_index();
+      normalize_list();
+      drawn_mask=alert_mask();
       it.fill(bg);
       it.filled_circle(14,20,5,online?mint:hot);
       text(28,19,md,ink,left,titles[page]);
       auto now=id(clock_ha).now();
-      if(!online) text(310,20,sm,hot,right,"HA offline");
+      auto color_for=[&](int i){return i==2?hot:i==0?sky:sun;};
+      int top=alert_at(0);
+      if(id(touch_lock).state) {
+        box(2,2,383,36,card);
+        text(10,19,sm,sun,left,"Hier 3 s halten");
+        int remain=std::max(0,int(id(lock_time).state)-int((millis()-lock_start)/1000));
+        it.printf(376,19,sm,sun,right,"Gesperrt %d s",remain);
+      } else if(custom(top)) {
+        box(172,3,214,34,color_for(top));
+        int width,offset,baseline,height;
+        sm->measure(messages[top].body.c_str(),&width,&offset,&baseline,&height);
+        text(279,19,sm,bg,mid,width<=204?messages[top].body.c_str():source_name(top));
+      }
+      else if(!online) text(310,20,sm,hot,right,"HA offline");
       else if(notice()) {
         box(172,3,214,34,sun);
         text(279,19,sm,bg,mid,car?"Autobatterie laden":"Waschmaschine fertig");
       } else if(dimmed) text(363,19,sm,sky,right,"Nacht");
       if(now.is_valid()) it.strftime(469,19,md,ink,right,"%H:%M",now);
-      for(int i=0;i<6;i++) {
-        int x=i*80;
-        box(x,222,79,50,i==page?card:bg);
-        box(x,222,79,i==page?3:1,i==page?mint:card);
-        text(x+40,247,sm,i==page?mint:sub,mid,tabs[i]);
+      for(int i=0;i<tab_count;i++) {
+        int x=tab_edge(i), w=tab_edge(i+1)-x;
+        box(x,222,w-1,50,i==page?card:bg);
+        box(x,222,w-1,i==page?3:1,i==page?mint:card);
+        text(x+w/2,247,sm,i==page?mint:sub,mid,tabs[i]);
       }
-      if(notice()) it.filled_circle(463,235,5,sun);
+      if(notice()) it.filled_circle(tab_edge(6)-10,235,5,sun);
       if(page==0){
         auto tile=[&](int x,int y,const char *label,float n,Color color,const char *fmt){
           box(x,y,114,84,card); box(x,y,3,84,color);
@@ -553,6 +687,52 @@ display:
           text(x+36,y+25,sm,ink,left,names[i]);
           text(x+216,y+25,sm,active?sun:sub,right,active?"An":ready?"Aus":"--");
         }
+      } else if(page==6){
+        const char *rooms[]={"Wohnzimmer","Schlafzimmer","Bad"};
+        const char *commands[]={"Auf","Stopp","Ab"};
+        const std::string states[]={id(shutter0).state,id(shutter1).state,id(shutter2).state};
+        for(int r=0;r<3;r++){
+          int y=cover_button(r,0).y;
+          const auto &s=states[r];
+          bool ready=online && cover_ready(s);
+          box(6,y,180,53,card);
+          text(16,y+14,sm,ink,left,rooms[r]);
+          text(16,y+37,sm,ready?mint:sub,left,!ready?"--":s=="opening"?"Fährt hoch":s=="closing"?"Fährt runter":s=="closed"?"Geschlossen":"Offen");
+          for(int c=0;c<3;c++){
+            auto b=cover_button(r,c);
+            box(b.x,b.y,b.w,b.h,card);
+            text(b.x+b.w/2,b.y+b.h/2,md,!ready?sub:c==1?sun:ink,mid,commands[c]);
+          }
+        }
+      } else if(custom(detail)){
+        auto accent=color_for(detail);
+        box(6,42,468,172,card); box(6,42,4,172,accent);
+        text(20,62,md,accent,left,source_name(detail));
+        size_t pos=0;
+        for(int row=0; row<5 && pos<messages[detail].body.size(); ++row){
+          text(20,92+row*25,sm,ink,left,message_line(messages[detail],pos).c_str());
+        }
+        box(350,54,111,59,accent); text(405,83,md,bg,mid,"OK");
+        box(350,142,111,59,bg); text(405,171,md,ink,mid,"Zurück");
+      } else if(highest_custom()>=0){
+        for(int row=0;row<3;row++){
+          int i=alert_at(list_offset+row);
+          if(i<0) break;
+          int y=42+58*row;
+          auto accent=color_for(i);
+          box(6,y,368,54,card); box(6,y,4,54,accent);
+          text(18,y+14,sm,accent,left,source_name(i));
+          size_t pos=0;
+          std::string preview=custom(i)?message_line(messages[i],pos):i==CAR?"Autobatterie laden":"Waschmaschine fertig";
+          text(18,y+38,sm,ink,left,preview.c_str());
+          box(290,y,84,54,accent);
+          text(332,y+27,sm,bg,mid,custom(i)?"Lesen":"OK");
+        }
+        if(alert_at(3)>=0){
+          box(380,42,94,174,card);
+          text(427,107,md,ink,mid,list_offset?"2/2":"1/2");
+          text(427,142,sm,mint,mid,list_offset?"Zurück":"Weiter");
+        }
       } else {
         for(int i=0;i<2;i++){
           int y=42+86*i;
@@ -562,7 +742,7 @@ display:
           const char *msg=i?(car?"Autobatterie laden":!online || !std::isfinite(v[11])?"Keine Daten":low?"Unter der Schwelle":"Keine Warnung")
                            :(wash_done?"Waschmaschine fertig":!online?"Keine Daten":washing?"Waschgang aktiv":id(laundry).state=="off"?"Inaktiv":"Keine Daten");
           text(20,y+55,sm,alert?sun:sub,left,msg);
-          if(i) value(alert?331:457,y+39,md,ink,right,car_volts(v[11]),"%.2f V");
+          if(i) value(alert?331:457,y+39,md,ink,right,v[11],"%.2f V");
           if(alert){box(350,y+11,111,59,sun); text(405,y+39,md,bg,mid,"OK");}
           else if(!i) value(457,y+41,md,sub,right,v[12],"%.0f W");
         }

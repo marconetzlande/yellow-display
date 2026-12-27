@@ -1,11 +1,11 @@
 #pragma once
 #include <cmath>
 #include <cstdint>
+#include <string>
 
 namespace panel {
 enum class EnergyView { Summary, Battery, Cells };
 inline EnergyView energy_view=EnergyView::Summary;
-inline float car_volts(float raw){ return raw/100.f; }
 inline float spread_mv(float minimum,float maximum){
   if (!std::isfinite(minimum) || !std::isfinite(maximum) || minimum<=0 || maximum<minimum) return NAN;
   return std::round(maximum*1000.f)-std::round(minimum*1000.f);
@@ -15,12 +15,153 @@ inline float history[5][120]{};
 inline bool dimmed=false, washing=false, wash_done=false, car=false, low=false;
 inline bool car_ack=false;
 inline uint32_t touched=0, low_since=0, last_command=0;
-inline float day_level=1;
+inline float brightness_target(float day,float night,bool dim){
+  return (dim && night<day?night:day)/100.f;
+}
 inline bool online=false;
-inline int notice(){ return (wash_done?1:0)+(car?1:0); }
-inline void check_car(float raw, uint32_t now){
-  if (!std::isfinite(raw)) { low=false; return; }
-  if (raw>=1260) { low=false; car_ack=false; return; }
+inline bool night_window(int now,int start,int end){
+  return start<=end ? now>=start && now<end : now>=start || now<end;
+}
+inline bool elapsed(uint32_t now,uint32_t since,uint32_t delay){
+  return delay && now-since>=delay;
+}
+inline uint32_t lock_start=0, hold_start=0;
+inline bool holding=false, pause_rotation=false;
+inline int detail=-1, list_offset=0;
+// Preserve existing HA select indices, including battery (6) and cells (7).
+inline constexpr int tab_views[]={0,1,2,3,4,5,8};
+inline constexpr int tab_count=7;
+inline int tab_edge(int i){ return i*480/tab_count; }
+inline int tab_at(int x){
+  if(x>=0) for(int i=0;i<tab_count;i++) if(x<tab_edge(i+1)) return tab_views[i];
+  return -1;
+}
+struct Button {
+  int x,y,w,h;
+  bool contains(int px,int py) const { return px>=x && px<x+w && py>=y && py<y+h; }
+};
+inline Button cover_button(int row,int col){ return {192+96*col,42+59*row,90,53}; }
+inline int cover_hit(int x,int y){
+  for(int r=0;r<3;r++) for(int c=0;c<3;c++)
+    if(cover_button(r,c).contains(x,y)) return r*3+c;
+  return -1;
+}
+inline bool cover_ready(const std::string &s){
+  return s=="open" || s=="closed" || s=="opening" || s=="closing";
+}
+inline int view_index(){
+  if(page==6) return 8;
+  if(page!=1 || energy_view==EnergyView::Summary) return page;
+  return energy_view==EnergyView::Battery?6:7;
+}
+inline uint32_t page_since=0, last_touch=0;
+inline bool has_touch=false;
+inline void navigate(int index,uint32_t now){
+  if(index<0 || index>8) return;
+  detail=-1;
+  list_offset=0;
+  page=index==8?6:index<6?index:1;
+  energy_view=index==6?EnergyView::Battery:index==7?EnergyView::Cells:EnergyView::Summary;
+  page_since=now;
+}
+inline void idle_page(uint32_t now,bool rotate,uint32_t delay_ms,int home,
+                      uint32_t cycle=15000,uint32_t pause=0){
+  if(pause_rotation && now-last_touch>=pause) pause_rotation=false;
+  if(rotate){
+    if(!pause_rotation && elapsed(now,page_since,cycle)) navigate(tab_views[(page+1)%tab_count],now);
+  } else if(delay_ms && now-page_since>=delay_ms && view_index()!=home) navigate(home,now);
+}
+inline bool ok_hit(int x,int y,int top,int height){
+  return x>=350 && x<461 && y>=top && y<top+height;
+}
+struct Message {
+  std::string body;
+  int priority=0;
+  uint32_t start=0, duration=0;
+  bool active() const { return !body.empty(); }
+  void show(const std::string &input,int level,int seconds,uint32_t now){
+    body.clear();
+    priority=level;
+    start=now;
+    duration=seconds>=1 && seconds<=86400?seconds*1000u:0;
+    // Keep only glyphs in face0. Never split a UTF-8 character.
+    const std::string extra="ÄÖÜäöüß°₂";
+    for(size_t i=0,count=0;i<input.size() && count<80;count++){
+      size_t first=i++;
+      while(i<input.size() && (input[i]&0xc0)==0x80) ++i;
+      auto ch=input.substr(first,i-first);
+      char c=ch[0];
+      if(ch.size()>1) body+=extra.find(ch)!=std::string::npos?ch:"?";
+      else if(c=='\n' || c=='\r' || c=='\t') body+=' ';
+      else if((c>='a' && c<='z') || (c>='A' && c<='Z') || (c>='0' && c<='9')
+              || std::string(" -+:,%./!?").find(c)!=std::string::npos) body+=c;
+      else body+='?';
+    }
+    if(body.find_first_not_of(' ')==std::string::npos) body.clear();
+  }
+  void expire(uint32_t now){
+    if(duration && now-start>=duration) body.clear();
+  }
+};
+// One slot per severity. The two local alerts have their own identities.
+inline Message messages[3];
+inline constexpr int CAR=3, WASH=4;
+inline bool custom(int i){ return i>=0 && i<3; }
+inline const char *source_name(int i){
+  switch(i){
+    case 0: return "Information";
+    case 1: return "Warnung";
+    case 2: return "Alarm";
+    case CAR: return "Autobatterie";
+    case WASH: return "Waschmaschine";
+    default: return "Keine";
+  }
+}
+inline int highest_custom(){
+  for(int i=2;i>=0;--i) if(messages[i].active()) return i;
+  return -1;
+}
+inline int alert_mask(){
+  return (messages[0].active()?1:0) | (messages[1].active()?2:0) |
+         (messages[2].active()?4:0) | (car?8:0) | (wash_done?16:0);
+}
+inline int alert_at(int row){
+  const int mask=alert_mask();
+  for(int i:{2,CAR,1,WASH,0}) if((mask & (1<<i)) && row--==0) return i;
+  return -1;
+}
+inline void normalize_list(){
+  if(!custom(detail) || !messages[detail].active()) detail=-1;
+  if(alert_at(list_offset)<0) list_offset=0;
+}
+inline int alert_hit(int x,int y){
+  if(x<6 || x>=374 || y<42 || y>=216 || (y-42)%58>=54) return -1;
+  return alert_at(list_offset+(y-42)/58);
+}
+inline std::string sources(){
+  std::string result;
+  for(int row=0; row<5; ++row){
+    int i=alert_at(row);
+    if(i<0) break;
+    if(row) result+=", ";
+    result+=source_name(i);
+  }
+  return result.empty()?"Keine":result;
+}
+inline bool controls_ready=false;
+inline int drawn_view=-1;
+inline int drawn_mask=-1;
+inline std::string message_line(const Message &message,size_t &pos){
+  const size_t start=pos;
+  for(int n=0;n<16 && pos<message.body.size();++n){
+    do { ++pos; } while(pos<message.body.size() && (message.body[pos]&0xc0)==0x80);
+  }
+  return message.body.substr(start,pos-start);
+}
+inline bool notice(){ return alert_mask()!=0; }
+inline void check_car(float volts, uint32_t now){
+  if (!std::isfinite(volts)) { low=false; return; }
+  if (volts>=12.6f) { low=false; car_ack=false; return; }
   if (!low) { low=true; low_since=now; }
   if (!car_ack && now-low_since>=300000) car=true;
 }

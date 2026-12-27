@@ -1,5 +1,26 @@
 # Gelbes Panel auf ein anderes Display portieren
 
+## Automatischer Abschluss von Projektänderungen
+
+Nach jedem Änderungsauftrag in diesem Projekt automatisch den gesamten
+Diff einschließlich neuer Dateien prüfen, die betroffenen Funktionen testen,
+die geprüften Änderungen committen und auf den Projektbranch bei `origin`
+pushen. Bei reinen Fragen und Prüfaufträgen nichts veröffentlichen.
+Ausdrückliche Vorgaben zum lokalen Arbeiten haben Vorrang.
+
+- Vor dem Commit die öffentliche Dateiauswahl und den Inhalt auf private
+  Daten, Zugangsdaten, fremde Änderungen und Lizenzprobleme prüfen. Nur
+  Dateien des Auftrags gezielt vormerken. `git diff --cached --check` ausführen.
+- Bei Firmwareänderungen C++-Tests, ESPHome-Prüfung mit den Beispielwerten
+  in einer separaten Kopie und den passenden Build ausführen. Kein automatischer
+  Upload auf Geräte. Für reine Dokumentation Verweise und Beispiele prüfen.
+- Bei Fehlern zuerst die Ursache beheben. Bei ungeklärten Risiken oder
+  Konflikten den Push stoppen und den Grund nennen. Keine fremden Commits
+  überschreiben. Nach dem Push die Commit-ID mit dem Remote-Branch vergleichen
+  und Tests, Commit und offene Änderungen melden.
+
+## Umfang einer Portierung
+
 Diese Anleitung gilt für das gesamte Repository. Erhalte das ESP32-4827S043
 als Referenz. Kläre zuerst, ob sich nur die Home-Assistant-Installation, die
 Hardware oder auch das Layout ändert.
@@ -101,22 +122,14 @@ Layout-Header. Definiere die rechte und untere Grenze exklusiv.
 |---|---|---|
 | Kopfzeile | y = 0–39 | Bei einer Meldung öffnet ein Tipp die Infoseite. |
 | Inhalt | y = 42–217 | Startseite mit vier Spalten und zwei Reihen. Batterie unten rechts öffnet die Details. |
-| Navigation | y = 222–271 | Sechs Seiten mit je 80 Pixeln Breite. |
+| Navigation | y = 222–271 | Sieben Hauptseiten mit je 68 oder 69 Pixeln Breite. |
 
-Beispiel für sechs Tabs bei beliebiger positiver Breite `w` nach der
-Rotation. Zeichne Tab `i` von `i * w / 6` bis ausschließlich
-`(i + 1) * w / 6`. Nutze dieselben Grenzen beim Tippen, damit bei
-800 Pixeln auch die Rundung an den Trennlinien übereinstimmt.
-
-```cpp
-// Nur innerhalb der Navigationsleiste aufrufen.
-inline int tab_at(int x, int w) {
-  if (x < 0 || x >= w) return -1;
-  for (int i = 0; i < 6; ++i)
-    if (x < (i + 1) * w / 6) return i;
-  return -1;
-}
-```
+Passe in [panel.h](panel.h) die Breite in `tab_edge` an die Auflösung nach
+der Rotation an. Zeichne Tab `i` von `tab_edge(i)` bis ausschließlich
+`tab_edge(i+1)`. Auch `tab_at` nutzt diese Grenzen. Prüfe die Reihenfolge
+in `tab_views` und [controls.yaml](controls.yaml). Rollos liegt im siebten
+Tab und hat in Home Assistant den Index 8. Die Indizes 6 und 7 gehören zu
+Batterie und Zellstatus. Passe auch `cover_button` und die Tests an.
 
 Prüfe vor jedem Arrayzugriff die Grenzen. Ersetze auch die festen Teiler
 für Kurven, Licht und Heizungszeilen sowie die Trefferflächen für
@@ -136,10 +149,10 @@ Werte und Meldungen mit Noto Sans aus [fonts](fonts/), einschließlich
    Ergänze bei Layoutänderungen Tests für Kanten, Zwischenräume, letzte
    Pixel und ungültige Indizes. Der Logiktest prüft keine Verdrahtung.
 3. Prüfe nach einem freigegebenen USB-Flash Kaltstart, PSRAM, Bildstabilität,
-   Farben, Touch und alle sechs Seiten. Der erste Tipp bei dunklem Bildschirm
+   Farben, Touch und alle sieben Seiten. Der erste Tipp bei dunklem Bildschirm
    darf nur aufwecken. Prüfe Nachtmodus, Verbindungsverlust und Wiederanmeldung.
 4. Prüfe Zielgeräte und Einheiten vor der Freigabe von Home-Assistant-Aktionen.
-   Teste Licht und Heizung erst danach. Kontrolliere, dass pro Tipp nur
+   Teste Licht, Heizung und Rollläden erst danach. Kontrolliere, dass pro Tipp nur
    der gewünschte Befehl ausgelöst wird. Teste OTA erst nach stabilem USB-Start.
 5. Dokumentiere Modell, Revision, Quellen, Build-Befehl, Testergebnisse und
    offene Hardwaretests. Prüfe bei einer neuen Platinenform auch die Maße,

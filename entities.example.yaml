@@ -11,7 +11,10 @@ battery_v: sensor.example_battery_v
 battery_a: sensor.example_battery_a
 charged_kwh: sensor.example_charged_kwh
 discharged_kwh: sensor.example_discharged_kwh
-car_raw: sensor.example_car_raw
+car_v: sensor.example_car_voltage
+cover_living: cover.example_living
+cover_bedroom: cover.example_bedroom
+cover_bath: cover.example_bath
 washer_w: sensor.example_washer_w
 heat_living: climate.example_heat_living
 heat_office: climate.example_heat_office
