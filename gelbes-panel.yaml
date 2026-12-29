@@ -74,6 +74,14 @@ light:
 
 sensor:
   - platform: template
+    name: Impedanz Rohwert
+    id: body_impedance
+    icon: mdi:pulse
+    state_class: measurement
+    accuracy_decimals: 0
+    force_update: true
+    update_interval: never
+  - platform: template
     name: Gewicht
     id: body_weight
     device_class: weight
@@ -315,6 +323,7 @@ interval:
             if(!id(backlight).remote_values.is_on() || panel::dimmed) id(wake_panel).execute();
             if(panel::scale.stable && !panel::scale.pending()) {
               id(weight_clothing).publish_state(panel::scale.label());
+              id(body_impedance).publish_state(panel::scale.impedance());
               id(body_weight).publish_state(panel::scale.hundredths/100.f);
             }
           }
@@ -571,7 +580,11 @@ display:
       if(scale.hundredths) {
         drawn_view=-2;
         const Color accent=scale.stable?mint:sun;
-        text(240,24,md,ink,mid,"Gewicht");
+        text(24,24,md,ink,left,"Gewicht");
+        if(scale.impedance_code)
+          it.printf(456,24,md,mint,right,"Impedanz Rohwert %u",unsigned(scale.impedance_code));
+        else
+          text(456,24,md,sub,right,scale.stable?"Impedanz --":"Impedanz ...");
         box(24,46,432,106,card);
         it.printf(222,93,id(weight_font),ink,mid,"%u,%02u",scale.hundredths/100,scale.hundredths%100);
         text(417,117,lg,accent,mid,"kg");

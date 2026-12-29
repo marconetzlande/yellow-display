@@ -29,6 +29,7 @@ inline bool elapsed(uint32_t now,uint32_t since,uint32_t delay){
 enum class Clothing { Pending, With, Without, Unknown };
 struct Scale {
   unsigned hundredths=0;
+  uint8_t impedance_code=0;
   uint32_t since=0;
   bool stable=false, dirty=false;
   Clothing clothing=Clothing::Pending;
@@ -44,7 +45,13 @@ struct Scale {
     const bool final_value=p[14]==0xA1;
     // Keep the question tied to the displayed result, including after stepping off.
     if(stable) {
-      if(final_value && weight==hundredths) last_packet=now;
+      if(final_value && weight==hundredths) {
+        last_packet=now;
+        if(pending() && !impedance_code && p[13]) {
+          impedance_code=p[13];
+          dirty=true;
+        }
+      }
       return;
     }
     if(final_value && last_final==weight && !elapsed(now,last_packet,15000)){
@@ -55,10 +62,12 @@ struct Scale {
     last_packet=now;
     dirty=dirty || hundredths!=weight || stable!=final_value;
     hundredths=weight;
+    impedance_code=final_value?p[13]:0;
     stable=final_value;
     since=now;
   }
   bool pending() const { return stable && clothing==Clothing::Pending; }
+  float impedance() const { return impedance_code?float(impedance_code):NAN; }
   bool expired(uint32_t now) const { return pending() && elapsed(now,since,30000); }
   const char *label() const {
     if(clothing==Clothing::With) return "Mit Kleidung";
@@ -75,6 +84,7 @@ struct Scale {
   bool refresh(uint32_t now){
     if(hundredths && !pending() && elapsed(now,since,stable?3000:6000)){
       hundredths=0;
+      impedance_code=0;
       stable=dirty=false;
       clothing=Clothing::Pending;
       return true;
