@@ -78,6 +78,12 @@ Nach dem ersten Flashen über USB kannst du neue Firmware direkt über WLAN übe
 Halte `secrets.yaml`, `entities.yaml`, Firmware, Flash-Sicherungen, Build-Verzeichnisse und Protokolle privat. Auch die Firmware kann Zugangsdaten enthalten.
 
 
+## Bluetooth-Proxy für Home Assistant
+
+Das Panel leitet Bluetooth-Low-Energy-Signale (BLE) über die verschlüsselte ESPHome-API an Home Assistant weiter. Home Assistant kann über das Panel auch bis zu drei aktive BLE-Verbindungen gleichzeitig aufbauen. Klassisches Bluetooth und Audio unterstützt der [ESPHome-Proxy](https://esphome.io/components/bluetooth_proxy/) nicht.
+
+Prüfe nach dem Firmware-Update, ob das Panel über ESPHome verbunden ist und in Home Assistant unter **Einstellungen → Konnektivität → Bluetooth → Adapter** als Proxy erscheint. Teste mit einem BLE-Sensor in der Nähe, ob neue Messwerte ankommen. Prüfe auch Touch und WLAN, während Home Assistant über das Panel auf ein BLE-Gerät zugreift.
+
 ## Bedienung
 
 Die Leiste am unteren Rand öffnet sieben Seiten. Oben zeigt ein grüner Punkt die Verbindung zu Home Assistant an.

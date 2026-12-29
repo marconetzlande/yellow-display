@@ -29,6 +29,10 @@ wifi:
   power_save_mode: none
   reboot_timeout: 0s
 
+esp32_ble_tracker:
+bluetooth_proxy:
+  active: true
+
 time:
   - platform: homeassistant
     id: clock_ha
