@@ -26,10 +26,14 @@ inline bool night_window(int now,int start,int end){
 inline bool elapsed(uint32_t now,uint32_t since,uint32_t delay){
   return delay && now-since>=delay;
 }
+enum class Clothing { Pending, With, Without, Unknown };
 struct Scale {
   unsigned hundredths=0;
   uint32_t since=0;
   bool stable=false, dirty=false;
+  Clothing clothing=Clothing::Pending;
+  unsigned last_final=0;
+  uint32_t last_packet=0;
 
   // IF_B7 manufacturer payload, without the 0x0100 company identifier.
   void receive(const uint8_t *p,std::size_t n,uint32_t now){
@@ -38,16 +42,41 @@ struct Scale {
     const unsigned weight=256u*p[10]+p[11];
     if(!weight || weight>30000) return;
     const bool final_value=p[14]==0xA1;
-    // Repeated final packets must not extend the display time.
-    if(stable && final_value && hundredths==weight) return;
+    // Keep the question tied to the displayed result, including after stepping off.
+    if(stable) {
+      if(final_value && weight==hundredths) last_packet=now;
+      return;
+    }
+    if(final_value && last_final==weight && !elapsed(now,last_packet,15000)){
+      last_packet=now;
+      return;
+    }
+    last_final=final_value?weight:0;
+    last_packet=now;
     dirty=dirty || hundredths!=weight || stable!=final_value;
     hundredths=weight;
     stable=final_value;
     since=now;
   }
+  bool pending() const { return stable && clothing==Clothing::Pending; }
+  bool expired(uint32_t now) const { return pending() && elapsed(now,since,30000); }
+  const char *label() const {
+    if(clothing==Clothing::With) return "Mit Kleidung";
+    if(clothing==Clothing::Without) return "Ohne Kleidung";
+    return "Unbekannt";
+  }
+  bool choose(Clothing choice,uint32_t now){
+    if(!pending() || choice==Clothing::Pending) return false;
+    clothing=choice;
+    since=now;
+    dirty=true;
+    return true;
+  }
   bool refresh(uint32_t now){
-    if(hundredths && elapsed(now,since,stable?20000:6000)){
-      *this=Scale{};
+    if(hundredths && !pending() && elapsed(now,since,stable?3000:6000)){
+      hundredths=0;
+      stable=dirty=false;
+      clothing=Clothing::Pending;
       return true;
     }
     const bool changed=dirty;
@@ -69,8 +98,14 @@ inline int tab_at(int x){
 }
 struct Button {
   int x,y,w,h;
-  bool contains(int px,int py) const { return px>=x && px<x+w && py>=y && py<y+h; }
+  constexpr bool contains(int px,int py) const { return px>=x && px<x+w && py>=y && py<y+h; }
 };
+inline constexpr Button with_clothes{12,196,222,64}, without_clothes{246,196,222,64};
+inline Clothing clothing_hit(int x,int y){
+  if(with_clothes.contains(x,y)) return Clothing::With;
+  if(without_clothes.contains(x,y)) return Clothing::Without;
+  return Clothing::Pending;
+}
 inline Button cover_button(int row,int col){ return {192+96*col,42+59*row,90,53}; }
 inline int cover_hit(int x,int y){
   for(int r=0;r<3;r++) for(int c=0;c<3;c++)

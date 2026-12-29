@@ -90,9 +90,14 @@ Trage die Bluetooth-Adresse deiner Waage als `scale_mac` in der lokalen `secrets
 
 Das Panel liest die [BLE-Pakete der IF_B7](https://docs.jupiter.au/anko-body-scale/concepts/advert-format/) direkt aus. Es braucht dafür weder eine Kopplung noch die MovingLife-App. Die Waage muss in Bluetooth-Reichweite des Panels stehen.
 
-Beim Wiegen wacht das Display auf und zeigt das Gewicht in kg. Der Endwert bleibt 20 Sekunden sichtbar. Bricht die Messung ab, verschwindet der Zwischenwert nach sechs Sekunden ohne neue Messdaten. Während der Anzeige sind die Tasten darunter gesperrt. Danach erscheint wieder die vorherige Seite.
+Beim Wiegen wacht das Display auf und zeigt das Gewicht in kg. Bricht die Messung ab, verschwindet der Zwischenwert nach sechs Sekunden ohne neue Messdaten. Nur ein stabiler Endwert löst die Frage **Mit oder ohne Kleidung?** aus. Tippe innerhalb von 30 Sekunden auf **Mit Kleidung** oder **Ohne Kleidung**. Ohne Antwort gilt **Unbekannt**. Die Auswahl erscheint drei Sekunden lang, danach kehrt das Panel zur vorherigen Seite zurück. Bei aktiver Touchsperre ist keine Auswahl möglich.
 
-Das Panel legt keinen Gewichtsverlauf an und veröffentlicht keinen eigenen Gewichtssensor. Der Bluetooth-Proxy leitet BLE-Pakete weiterhin an Home Assistant weiter.
+Unter **Verlauf** in Home Assistant kannst du die beiden Sensoren des Gelben Panels zusammen auswählen.
+
+- **Gewicht** zeigt den unveränderten Endwert in kg. Die Zustandsklasse `measurement` ermöglicht [Langzeitstatistiken](https://www.home-assistant.io/integrations/history/).
+- **Kleidung** zeigt die Antwort zur letzten Messung. Für diesen Text gilt die Aufbewahrungsdauer des Recorders.
+
+Das Panel übermittelt die Werte nach der Auswahl oder nach Ablauf der Frist. Es unterscheidet keine Personen. Alle Messungen dieser Waage landen im selben Verlauf, sofern der Recorder die Sensoren erfasst. Das Panel selbst speichert keinen Verlauf.
 
 ## Bedienung
 

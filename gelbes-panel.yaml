@@ -73,6 +73,15 @@ light:
           }
 
 sensor:
+  - platform: template
+    name: Gewicht
+    id: body_weight
+    device_class: weight
+    state_class: measurement
+    unit_of_measurement: kg
+    accuracy_decimals: 2
+    force_update: true
+    update_interval: never
   - platform: homeassistant
     entity_id: ${humidity}
     id: living_humidity
@@ -190,6 +199,11 @@ sensor:
     internal: true
 
 text_sensor:
+  - platform: template
+    name: Kleidung
+    id: weight_clothing
+    icon: mdi:tshirt-crew
+    update_interval: never
   - platform: homeassistant
     entity_id: ${cover_living}
     id: shutter0
@@ -294,10 +308,15 @@ interval:
   - interval: 250ms
     then:
       - lambda: |-
-          if(!panel::scale.refresh(millis())) return;
+          const uint32_t now=millis();
+          if(panel::scale.expired(now)) panel::scale.choose(panel::Clothing::Unknown,now);
+          if(!panel::scale.refresh(now)) return;
           if(panel::scale.hundredths) {
             if(!id(backlight).remote_values.is_on() || panel::dimmed) id(wake_panel).execute();
-            if(panel::scale.stable) ESP_LOGI("panel.scale","B7 measurement complete");
+            if(panel::scale.stable && !panel::scale.pending()) {
+              id(weight_clothing).publish_state(panel::scale.label());
+              id(body_weight).publish_state(panel::scale.hundredths/100.f);
+            }
           }
           id(screen).update();
   - interval: 30s
@@ -407,7 +426,12 @@ touchscreen:
     on_touch:
       - lambda: |-
           using namespace panel;
-          if(scale.hundredths || drawn_view==-2) return;
+          if(scale.hundredths || drawn_view==-2) {
+            if(!id(backlight).remote_values.is_on() || dimmed) { id(wake_panel).execute(); return; }
+            if(!id(touch_lock).state && drawn_view==-2 && !scale.dirty && !scale.expired(millis()))
+              scale.choose(clothing_hit(touch.x,touch.y),millis());
+            return;
+          }
           if(id(touch_lock).state) {
             if(!id(backlight).remote_values.is_on() || dimmed) { id(wake_panel).execute(); return; }
             holding=touch.x<160 && touch.y<40;
@@ -547,11 +571,28 @@ display:
       if(scale.hundredths) {
         drawn_view=-2;
         const Color accent=scale.stable?mint:sun;
-        text(240,34,lg,ink,mid,"Gewicht");
-        box(24,66,432,134,card);
-        it.printf(222,128,id(weight_font),ink,mid,"%u,%02u",scale.hundredths/100,scale.hundredths%100);
-        text(417,152,lg,accent,mid,"kg");
-        text(240,233,md,accent,mid,scale.stable?"Messung abgeschlossen":"Messung läuft ...");
+        text(240,24,md,ink,mid,"Gewicht");
+        box(24,46,432,106,card);
+        it.printf(222,93,id(weight_font),ink,mid,"%u,%02u",scale.hundredths/100,scale.hundredths%100);
+        text(417,117,lg,accent,mid,"kg");
+        if(scale.pending()) {
+          int remaining=std::max(0,30-int((millis()-scale.since)/1000));
+          it.printf(240,173,md,ink,mid,"Mit oder ohne Kleidung?  %d s",remaining);
+          if(id(touch_lock).state) {
+            text(240,228,md,sun,mid,"Touch gesperrt");
+          } else {
+            auto choice=[&](panel::Button b,Color color,const char *label){
+              box(b.x,b.y,b.w,b.h,color);
+              text(b.x+b.w/2,b.y+b.h/2,md,bg,mid,label);
+            };
+            choice(with_clothes,sky,"Mit Kleidung");
+            choice(without_clothes,mint,"Ohne Kleidung");
+          }
+        } else if(scale.stable) {
+          text(240,207,lg,mint,mid,scale.label());
+        } else {
+          text(240,207,md,sun,mid,"Messung läuft ...");
+        }
         return;
       }
       it.filled_circle(14,20,5,online?mint:hot);
