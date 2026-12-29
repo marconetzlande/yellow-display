@@ -1,5 +1,6 @@
 #pragma once
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -25,6 +26,36 @@ inline bool night_window(int now,int start,int end){
 inline bool elapsed(uint32_t now,uint32_t since,uint32_t delay){
   return delay && now-since>=delay;
 }
+struct Scale {
+  unsigned hundredths=0;
+  uint32_t since=0;
+  bool stable=false, dirty=false;
+
+  // IF_B7 manufacturer payload, without the 0x0100 company identifier.
+  void receive(const uint8_t *p,std::size_t n,uint32_t now){
+    if(n!=17 || p[0]!=2 || p[1]!=3 || p[2]!=0x11 || p[9]!=1) return;
+    if(p[14]!=1 && p[14]!=0xA1) return;
+    const unsigned weight=256u*p[10]+p[11];
+    if(!weight || weight>30000) return;
+    const bool final_value=p[14]==0xA1;
+    // Repeated final packets must not extend the display time.
+    if(stable && final_value && hundredths==weight) return;
+    dirty=dirty || hundredths!=weight || stable!=final_value;
+    hundredths=weight;
+    stable=final_value;
+    since=now;
+  }
+  bool refresh(uint32_t now){
+    if(hundredths && elapsed(now,since,stable?20000:6000)){
+      *this=Scale{};
+      return true;
+    }
+    const bool changed=dirty;
+    dirty=false;
+    return changed;
+  }
+};
+inline Scale scale;
 inline uint32_t lock_start=0, hold_start=0;
 inline bool holding=false, pause_rotation=false;
 inline int detail=-1, list_offset=0;

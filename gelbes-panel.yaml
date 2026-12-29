@@ -30,6 +30,11 @@ wifi:
   reboot_timeout: 0s
 
 esp32_ble_tracker:
+  on_ble_manufacturer_data_advertise:
+    - mac_address: !secret scale_mac
+      manufacturer_id: "0100"
+      then:
+        - lambda: panel::scale.receive(x.data(),x.size(),millis());
 bluetooth_proxy:
   active: true
 
@@ -250,6 +255,10 @@ text_sensor:
           previous=x;
 
 font:
+  - file: fonts/NotoSans-SemiBold.ttf
+    id: weight_font
+    size: 88
+    glyphs: "0123456789,"
   - file: fonts/NotoSans-Regular.ttf
     id: face0
     size: 16
@@ -282,6 +291,15 @@ switch:
     restore_mode: RESTORE_DEFAULT_ON
 
 interval:
+  - interval: 250ms
+    then:
+      - lambda: |-
+          if(!panel::scale.refresh(millis())) return;
+          if(panel::scale.hundredths) {
+            if(!id(backlight).remote_values.is_on() || panel::dimmed) id(wake_panel).execute();
+            if(panel::scale.stable) ESP_LOGI("panel.scale","B7 measurement complete");
+          }
+          id(screen).update();
   - interval: 30s
     then:
       - lambda: panel::record(id(v3).state,id(v2).state,id(v6).state,id(v5).state,panel::spread_mv(id(cell_min).state,id(cell_max).state));
@@ -314,7 +332,8 @@ interval:
           for(auto &m:messages) m.expire(tick);
           if(id(touch_lock).state && elapsed(tick,lock_start,id(lock_time).state*1000))
             id(touch_lock).turn_off();
-          if(!(notice() && page==5 && (detail>=0 || pause_rotation)))
+          if(scale.hundredths) touched=page_since=tick;
+          if(!scale.hundredths && !(notice() && page==5 && (detail>=0 || pause_rotation)))
             idle_page(tick,id(rotate_pages).state,id(return_time).state*1000,id(home_page).active_index().value_or(0),
                       id(cycle_time).state*1000,id(manual_pause).state*1000);
           if(pause_rotation && tick-last_touch>=id(manual_pause).state*1000) pause_rotation=false;
@@ -388,6 +407,7 @@ touchscreen:
     on_touch:
       - lambda: |-
           using namespace panel;
+          if(scale.hundredths || drawn_view==-2) return;
           if(id(touch_lock).state) {
             if(!id(backlight).remote_values.is_on() || dimmed) { id(wake_panel).execute(); return; }
             holding=touch.x<160 && touch.y<40;
@@ -524,6 +544,16 @@ display:
       normalize_list();
       drawn_mask=alert_mask();
       it.fill(bg);
+      if(scale.hundredths) {
+        drawn_view=-2;
+        const Color accent=scale.stable?mint:sun;
+        text(240,34,lg,ink,mid,"Gewicht");
+        box(24,66,432,134,card);
+        it.printf(222,128,id(weight_font),ink,mid,"%u,%02u",scale.hundredths/100,scale.hundredths%100);
+        text(417,152,lg,accent,mid,"kg");
+        text(240,233,md,accent,mid,scale.stable?"Messung abgeschlossen":"Messung läuft ...");
+        return;
+      }
       it.filled_circle(14,20,5,online?mint:hot);
       text(28,19,md,ink,left,titles[page]);
       auto now=id(clock_ha).now();

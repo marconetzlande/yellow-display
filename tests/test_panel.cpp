@@ -2,6 +2,33 @@
 #include <cassert>
 int main(){
   using namespace panel;
+  {
+    Scale s;
+    uint8_t frame[17]={2,3,0x11,0,0,0,0,0,0,1,0x1f,0xb8,0,0,1,0,0};
+    s.receive(frame,16,0);
+    assert(!s.refresh(0) && !s.hundredths);
+    s.receive(frame,17,100);
+    assert(s.refresh(100) && s.hundredths==8120 && !s.stable);
+    s.receive(frame,17,200);
+    assert(!s.refresh(6199) && s.refresh(6200) && !s.hundredths);
+    frame[14]=0xa1;
+    s.receive(frame,17,UINT32_MAX-99);
+    assert(s.refresh(0) && s.stable && s.hundredths==8120);
+    s.receive(frame,17,500);
+    frame[10]=frame[11]=0;
+    s.receive(frame,17,600);
+    assert(s.hundredths==8120 && !s.refresh(19899));
+    assert(s.refresh(19900) && !s.hundredths && !s.stable);
+    frame[10]=0xff;
+    s.receive(frame,17,20000);
+    frame[10]=10;
+    frame[14]=2;
+    s.receive(frame,17,20001);
+    frame[14]=1;
+    frame[2]=0;
+    s.receive(frame,17,20002);
+    assert(!s.hundredths);
+  }
   assert(brightness_target(100,22,false)==1.f);
   assert(brightness_target(65,22,true)==0.22f);
   assert(brightness_target(65,22,false)==0.65f);

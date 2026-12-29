@@ -84,6 +84,16 @@ Das Panel leitet Bluetooth-Low-Energy-Signale (BLE) über die verschlüsselte ES
 
 Prüfe nach dem Firmware-Update, ob das Panel über ESPHome verbunden ist und in Home Assistant unter **Einstellungen → Konnektivität → Bluetooth → Adapter** als Proxy erscheint. Teste mit einem BLE-Sensor in der Nähe, ob neue Messwerte ankommen. Prüfe auch Touch und WLAN, während Home Assistant über das Panel auf ein BLE-Gerät zugreift.
 
+## Gewicht der Body Analyzer Scale B7
+
+Trage die Bluetooth-Adresse deiner Waage als `scale_mac` in der lokalen `secrets.yaml` ein und baue die Firmware neu. Auch bei einem Update braucht die Datei diesen Eintrag. Ohne Waage kannst du die Beispieladresse aus [secrets.example.yaml](secrets.example.yaml) übernehmen.
+
+Das Panel liest die [BLE-Pakete der IF_B7](https://docs.jupiter.au/anko-body-scale/concepts/advert-format/) direkt aus. Es braucht dafür weder eine Kopplung noch die MovingLife-App. Die Waage muss in Bluetooth-Reichweite des Panels stehen.
+
+Beim Wiegen wacht das Display auf und zeigt das Gewicht in kg. Der Endwert bleibt 20 Sekunden sichtbar. Bricht die Messung ab, verschwindet der Zwischenwert nach sechs Sekunden ohne neue Messdaten. Während der Anzeige sind die Tasten darunter gesperrt. Danach erscheint wieder die vorherige Seite.
+
+Das Panel legt keinen Gewichtsverlauf an und veröffentlicht keinen eigenen Gewichtssensor. Der Bluetooth-Proxy leitet BLE-Pakete weiterhin an Home Assistant weiter.
+
 ## Bedienung
 
 Die Leiste am unteren Rand öffnet sieben Seiten. Oben zeigt ein grüner Punkt die Verbindung zu Home Assistant an.
