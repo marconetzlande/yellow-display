@@ -28,6 +28,8 @@ inline bool elapsed(uint32_t now,uint32_t since,uint32_t delay){
 }
 enum class Clothing { Pending, With, Without, Unknown };
 struct Scale {
+  static constexpr std::size_t payload_size=17;
+  std::string manufacturer_hex;
   unsigned hundredths=0;
   uint8_t impedance_code=0;
   uint32_t since=0;
@@ -36,9 +38,20 @@ struct Scale {
   unsigned last_final=0;
   uint32_t last_packet=0;
 
+  void capture_final(const uint8_t *p){
+    // ESPHome strips company ID 0x0100. Restore its two bytes in BLE order.
+    static constexpr char hex[]="0123456789ABCDEF";
+    manufacturer_hex="0001";
+    for(std::size_t i=0;i<payload_size;++i){
+      manufacturer_hex+=hex[p[i]>>4];
+      manufacturer_hex+=hex[p[i]&15];
+    }
+    impedance_code=p[13];
+  }
+
   // IF_B7 manufacturer payload, without the 0x0100 company identifier.
   void receive(const uint8_t *p,std::size_t n,uint32_t now){
-    if(n!=17 || p[0]!=2 || p[1]!=3 || p[2]!=0x11 || p[9]!=1) return;
+    if(n!=payload_size || p[0]!=2 || p[1]!=3 || p[2]!=0x11 || p[9]!=1) return;
     if(p[14]!=1 && p[14]!=0xA1) return;
     const unsigned weight=256u*p[10]+p[11];
     if(!weight || weight>30000) return;
@@ -48,7 +61,7 @@ struct Scale {
       if(final_value && weight==hundredths) {
         last_packet=now;
         if(pending() && !impedance_code && p[13]) {
-          impedance_code=p[13];
+          capture_final(p);
           dirty=true;
         }
       }
@@ -62,7 +75,7 @@ struct Scale {
     last_packet=now;
     dirty=dirty || hundredths!=weight || stable!=final_value;
     hundredths=weight;
-    impedance_code=final_value?p[13]:0;
+    if(final_value) capture_final(p);
     stable=final_value;
     since=now;
   }
@@ -84,6 +97,7 @@ struct Scale {
   bool refresh(uint32_t now){
     if(hundredths && !pending() && elapsed(now,since,stable?3000:6000)){
       hundredths=0;
+      manufacturer_hex.clear();
       impedance_code=0;
       stable=dirty=false;
       clothing=Clothing::Pending;

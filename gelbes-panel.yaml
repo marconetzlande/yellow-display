@@ -208,6 +208,11 @@ sensor:
 
 text_sensor:
   - platform: template
+    name: Waage Rohdaten
+    id: scale_raw
+    icon: mdi:code-tags
+    update_interval: never
+  - platform: template
     name: Kleidung
     id: weight_clothing
     icon: mdi:tshirt-crew
@@ -323,6 +328,7 @@ interval:
             if(!id(backlight).remote_values.is_on() || panel::dimmed) id(wake_panel).execute();
             if(panel::scale.stable && !panel::scale.pending()) {
               id(weight_clothing).publish_state(panel::scale.label());
+              id(scale_raw).publish_state(panel::scale.manufacturer_hex);
               id(body_impedance).publish_state(panel::scale.impedance());
               id(body_weight).publish_state(panel::scale.hundredths/100.f);
             }
