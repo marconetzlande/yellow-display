@@ -29,6 +29,12 @@ inline bool elapsed(uint32_t now,uint32_t since,uint32_t delay){
 enum class Clothing { Pending, With, Without, Unknown };
 struct Scale {
   static constexpr std::size_t payload_size=17;
+  static constexpr std::size_t company_bytes=2;
+  static constexpr std::size_t manufacturer_bytes=company_bytes+payload_size;
+  static constexpr std::size_t impedance_offset=12;
+  static constexpr bool is_impedance_byte(std::size_t index){
+    return index==company_bytes+impedance_offset || index==company_bytes+impedance_offset+1;
+  }
   std::string manufacturer_hex;
   unsigned hundredths=0;
   uint16_t impedance_code=0;
@@ -47,7 +53,7 @@ struct Scale {
       manufacturer_hex+=hex[p[i]>>4];
       manufacturer_hex+=hex[p[i]&15];
     }
-    impedance_code=(uint16_t(p[12]) << 8) | p[13];
+    impedance_code=(uint16_t(p[impedance_offset]) << 8) | p[impedance_offset+1];
   }
 
   // IF_B7 manufacturer payload, without the 0x0100 company identifier.
@@ -61,7 +67,7 @@ struct Scale {
     if(stable) {
       if(final_value && weight==hundredths) {
         last_packet=now;
-        if(!published && !impedance_code && (p[12] || p[13])) {
+        if(!published && !impedance_code && (p[impedance_offset] || p[impedance_offset+1])) {
           capture_final(p);
           dirty=true;
         }

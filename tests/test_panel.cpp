@@ -21,6 +21,13 @@ int main(){
     raw.receive(packet,sizeof packet,30);
     const std::string expected="000102031102000ABCDEFF011FB80285A10FEA";
     assert(raw.manufacturer_hex==expected && raw.impedance()==645 && raw.ready_to_publish(30));
+    assert(raw.manufacturer_hex.size()==2*Scale::manufacturer_bytes);
+    std::string highlighted;
+    for(std::size_t i=0;i<Scale::manufacturer_bytes;++i){
+      if(Scale::is_impedance_byte(i)) highlighted+=raw.manufacturer_hex.substr(2*i,2);
+    }
+    assert(highlighted=="0285");
+    assert(!Scale::is_impedance_byte(Scale::manufacturer_bytes));
     raw.published=true;
     assert(!raw.ready_to_publish(31));
     assert(std::fabs(raw.body_fat(180,40,1).percent-35.8418f)<0.001f);

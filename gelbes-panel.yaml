@@ -296,8 +296,12 @@ text_sensor:
 font:
   - file: fonts/NotoSans-SemiBold.ttf
     id: weight_font
-    size: 88
+    size: 66
     glyphs: "0123456789,"
+  - file: fonts/NotoSans-SemiBold.ttf
+    id: hex_font
+    size: 14
+    glyphs: "0123456789ABCDEF"
   - file: fonts/NotoSans-Regular.ttf
     id: face0
     size: 16
@@ -610,9 +614,17 @@ display:
         } else {
           text(24,23,md,ink,left,scale.stable?"Körperfett --":"Gewicht");
         }
-        box(24,46,432,106,card);
-        it.printf(222,93,id(weight_font),ink,mid,"%u,%02u",scale.hundredths/100,scale.hundredths%100);
-        text(417,117,lg,accent,mid,"kg");
+        box(24,46,432,76,card);
+        it.printf(211,79,id(weight_font),ink,mid,"%u,%02u",scale.hundredths/100,scale.hundredths%100);
+        text(350,94,lg,accent,mid,"kg");
+        if(scale.manufacturer_hex.size()==2*Scale::manufacturer_bytes) {
+          for(size_t i=0;i<Scale::manufacturer_bytes;++i) {
+            const int x=24+24*int(i);
+            const bool marked=Scale::is_impedance_byte(i);
+            if(marked) box(x-12,128,24,24,sun);
+            it.printf(x,140,id(hex_font),marked?bg:ink,mid,"%.2s",scale.manufacturer_hex.c_str()+2*i);
+          }
+        }
         if(scale.pending()) {
           int remaining=std::max(0,30-int((millis()-scale.since)/1000));
           it.printf(240,173,md,ink,mid,"Mit oder ohne Kleidung?  %d s",remaining);
