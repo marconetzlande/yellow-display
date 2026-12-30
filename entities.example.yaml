@@ -1,4 +1,8 @@
 humidity: sensor.example_humidity
+# Erwachsenenprofil für die Körperfett-Schätzung. Nullwerte deaktivieren sie.
+scale_height_cm: "0"
+scale_age: "0"
+scale_male: "-1" # 0 = weiblich, 1 = männlich
 co2: sensor.example_co2
 indoor_temp: sensor.example_indoor_temp
 outdoor_temp: sensor.example_outdoor_temp

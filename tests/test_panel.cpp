@@ -4,25 +4,31 @@ int main(){
   using namespace panel;
   {
     Scale raw;
-    uint8_t packet[]={2,3,0x11,2,0,0x0a,0xbc,0xde,0xff,1,0x1f,0xb8,2,0,1,0,0};
+    uint8_t packet[]={2,3,0x11,2,0,0x0a,0xbc,0xde,0xff,1,0x1f,0xb8,0,0,1,0,0};
     raw.receive(packet,sizeof packet,0);
     assert(raw.manufacturer_hex.empty());
     packet[14]=0xa1;
     raw.receive(packet,sizeof packet-1,10);
     assert(raw.manufacturer_hex.empty());
     raw.receive(packet,sizeof packet,20);
-    assert(raw.manufacturer_hex=="000102031102000ABCDEFF011FB80200A10000");
+    assert(raw.manufacturer_hex=="000102031102000ABCDEFF011FB80000A10000");
+    assert(std::isnan(raw.body_fat(180,40,1)));
+    assert(raw.choose(Clothing::With,21) && !raw.ready_to_publish(22));
+    packet[12]=2;
     packet[13]=0x85;
     packet[15]=0x0f;
     packet[16]=0xea;
     raw.receive(packet,sizeof packet,30);
     const std::string expected="000102031102000ABCDEFF011FB80285A10FEA";
-    assert(raw.manufacturer_hex==expected && raw.impedance()==133);
+    assert(raw.manufacturer_hex==expected && raw.impedance()==645 && raw.ready_to_publish(30));
+    raw.published=true;
+    assert(!raw.ready_to_publish(31));
+    assert(std::fabs(raw.body_fat(180,40,1)-35.8418f)<0.001f);
+    assert(std::isnan(raw.body_fat(180,17,1)));
     packet[16]=0;
     raw.receive(packet,sizeof packet,40);
-    assert(raw.expired(30020) && raw.choose(Clothing::Unknown,30020));
-    assert(raw.refresh(30020) && raw.manufacturer_hex==expected);
-    assert(raw.refresh(33020) && raw.manufacturer_hex.empty());
+    assert(raw.refresh(40) && raw.manufacturer_hex==expected);
+    assert(raw.refresh(3021) && raw.manufacturer_hex.empty());
   }
   {
     Scale s;
@@ -54,6 +60,7 @@ int main(){
     assert(timeout.choose(Clothing::Unknown,29900));
     assert(timeout.refresh(29900) && !timeout.refresh(29901));
     assert(timeout.impedance()==137);
+    assert(timeout.ready_to_publish(29900));
     assert(std::string(timeout.label())=="Unbekannt");
     assert(!s.choose(Clothing::Pending,1000));
     assert(s.choose(Clothing::With,1000) && s.refresh(1000));

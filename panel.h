@@ -31,9 +31,10 @@ struct Scale {
   static constexpr std::size_t payload_size=17;
   std::string manufacturer_hex;
   unsigned hundredths=0;
-  uint8_t impedance_code=0;
+  uint16_t impedance_code=0;
   uint32_t since=0;
   bool stable=false, dirty=false;
+  bool published=false;
   Clothing clothing=Clothing::Pending;
   unsigned last_final=0;
   uint32_t last_packet=0;
@@ -46,7 +47,7 @@ struct Scale {
       manufacturer_hex+=hex[p[i]>>4];
       manufacturer_hex+=hex[p[i]&15];
     }
-    impedance_code=p[13];
+    impedance_code=(uint16_t(p[12]) << 8) | p[13];
   }
 
   // IF_B7 manufacturer payload, without the 0x0100 company identifier.
@@ -60,7 +61,7 @@ struct Scale {
     if(stable) {
       if(final_value && weight==hundredths) {
         last_packet=now;
-        if(pending() && !impedance_code && p[13]) {
+        if(!published && !impedance_code && (p[12] || p[13])) {
           capture_final(p);
           dirty=true;
         }
@@ -80,6 +81,20 @@ struct Scale {
     since=now;
   }
   bool pending() const { return stable && clothing==Clothing::Pending; }
+  bool ready_to_publish(uint32_t now) const {
+    return stable && !pending() && !published &&
+           (impedance_code || elapsed(now,since,2000));
+  }
+  float body_fat(float height_cm,int age,int male) const {
+    if(!stable || !impedance_code || height_cm<100 || height_cm>250 || age<18 || age>120 ||
+       (male!=0 && male!=1)) return NAN;
+    // Wu et al. (2015), foot-to-foot at 50 kHz. Assume the B7 field is in ohms.
+    const float kg=hundredths/100.f;
+    const float lean_kg=13.055f+0.204f*kg+0.394f*height_cm*height_cm/impedance_code
+                        -0.136f*age+8.125f*male;
+    const float estimate=100.f*(kg-lean_kg)/kg;
+    return estimate>0 && estimate<100?estimate:NAN;
+  }
   float impedance() const { return impedance_code?float(impedance_code):NAN; }
   bool expired(uint32_t now) const { return pending() && elapsed(now,since,30000); }
   const char *label() const {
@@ -100,6 +115,7 @@ struct Scale {
       manufacturer_hex.clear();
       impedance_code=0;
       stable=dirty=false;
+      published=false;
       clothing=Clothing::Pending;
       return true;
     }

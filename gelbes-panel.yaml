@@ -74,6 +74,14 @@ light:
 
 sensor:
   - platform: template
+    name: Körperfett Schätzung
+    id: body_fat_estimate
+    unit_of_measurement: "%"
+    state_class: measurement
+    accuracy_decimals: 1
+    force_update: true
+    update_interval: never
+  - platform: template
     name: Impedanz Rohwert
     id: body_impedance
     icon: mdi:pulse
@@ -323,16 +331,18 @@ interval:
       - lambda: |-
           const uint32_t now=millis();
           if(panel::scale.expired(now)) panel::scale.choose(panel::Clothing::Unknown,now);
-          if(!panel::scale.refresh(now)) return;
-          if(panel::scale.hundredths) {
-            if(!id(backlight).remote_values.is_on() || panel::dimmed) id(wake_panel).execute();
-            if(panel::scale.stable && !panel::scale.pending()) {
-              id(weight_clothing).publish_state(panel::scale.label());
-              id(scale_raw).publish_state(panel::scale.manufacturer_hex);
-              id(body_impedance).publish_state(panel::scale.impedance());
-              id(body_weight).publish_state(panel::scale.hundredths/100.f);
-            }
+          auto &scale=panel::scale;
+          if(scale.ready_to_publish(now)) {
+            scale.published=true;
+            id(weight_clothing).publish_state(scale.label());
+            id(scale_raw).publish_state(scale.manufacturer_hex);
+            id(body_impedance).publish_state(scale.impedance());
+            id(body_fat_estimate).publish_state(scale.body_fat(${scale_height_cm},${scale_age},${scale_male}));
+            id(body_weight).publish_state(scale.hundredths/100.f);
           }
+          if(!scale.refresh(now)) return;
+          if(scale.hundredths && (!id(backlight).remote_values.is_on() || panel::dimmed))
+            id(wake_panel).execute();
           id(screen).update();
   - interval: 30s
     then:
@@ -586,7 +596,15 @@ display:
       if(scale.hundredths) {
         drawn_view=-2;
         const Color accent=scale.stable?mint:sun;
-        text(24,24,md,ink,left,"Gewicht");
+        const float fat=scale.body_fat(${scale_height_cm},${scale_age},${scale_male});
+        if(std::isfinite(fat)) {
+          char label[40];
+          snprintf(label,sizeof(label),"Körperfett ca. %.1f %%",fat);
+          for(char *p=label;*p;++p) if(*p=='.' && p[1]!=' ') *p=',';
+          text(24,24,sm,ink,left,label);
+        } else {
+          text(24,24,md,ink,left,"Gewicht");
+        }
         if(scale.impedance_code)
           it.printf(456,24,md,mint,right,"Impedanz Rohwert %u",unsigned(scale.impedance_code));
         else
