@@ -85,15 +85,26 @@ struct Scale {
     return stable && !pending() && !published &&
            (impedance_code || elapsed(now,since,2000));
   }
-  float body_fat(float height_cm,int age,int male) const {
-    if(!stable || !impedance_code || height_cm<100 || height_cm>250 || age<18 || age>120 ||
-       (male!=0 && male!=1)) return NAN;
+  struct FatEstimate {
+    float percent=NAN;
+    const char *method="Unbekannt";
+  };
+  FatEstimate body_fat(float height_cm,int age,int male) const {
+    if(!stable || !hundredths || height_cm<100 || height_cm>250 || age<18 || age>120 ||
+       (male!=0 && male!=1)) return {};
     // Wu et al. (2015), foot-to-foot at 50 kHz. Assume the B7 field is in ohms.
     const float kg=hundredths/100.f;
-    const float lean_kg=13.055f+0.204f*kg+0.394f*height_cm*height_cm/impedance_code
-                        -0.136f*age+8.125f*male;
-    const float estimate=100.f*(kg-lean_kg)/kg;
-    return estimate>0 && estimate<100?estimate:NAN;
+    if(impedance_code) {
+      const float lean_kg=13.055f+0.204f*kg+0.394f*height_cm*height_cm/impedance_code
+                          -0.136f*age+8.125f*male;
+      const float estimate=100.f*(kg-lean_kg)/kg;
+      if(estimate>0 && estimate<100) return {estimate,"BIA"};
+    }
+    // Deurenberg et al. (1991), adult BMI equation.
+    const float bmi=kg*10000.f/(height_cm*height_cm);
+    const float estimate=1.2f*bmi+0.23f*age-10.8f*male-5.4f;
+    if(estimate>0 && estimate<100) return {estimate,"BMI"};
+    return {};
   }
   float impedance() const { return impedance_code?float(impedance_code):NAN; }
   bool expired(uint32_t now) const { return pending() && elapsed(now,since,30000); }

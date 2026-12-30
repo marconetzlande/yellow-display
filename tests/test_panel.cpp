@@ -12,7 +12,7 @@ int main(){
     assert(raw.manufacturer_hex.empty());
     raw.receive(packet,sizeof packet,20);
     assert(raw.manufacturer_hex=="000102031102000ABCDEFF011FB80000A10000");
-    assert(std::isnan(raw.body_fat(180,40,1)));
+    assert(std::string(raw.body_fat(180,40,1).method)=="BMI");
     assert(raw.choose(Clothing::With,21) && !raw.ready_to_publish(22));
     packet[12]=2;
     packet[13]=0x85;
@@ -23,8 +23,16 @@ int main(){
     assert(raw.manufacturer_hex==expected && raw.impedance()==645 && raw.ready_to_publish(30));
     raw.published=true;
     assert(!raw.ready_to_publish(31));
-    assert(std::fabs(raw.body_fat(180,40,1)-35.8418f)<0.001f);
-    assert(std::isnan(raw.body_fat(180,17,1)));
+    assert(std::fabs(raw.body_fat(180,40,1).percent-35.8418f)<0.001f);
+    assert(std::string(raw.body_fat(180,40,1).method)=="BIA");
+    assert(std::isnan(raw.body_fat(180,17,1).percent));
+    Scale low=raw;
+    low.impedance_code=174;
+    const auto fallback=low.body_fat(180,40,1);
+    assert(std::string(fallback.method)=="BMI");
+    assert(std::fabs(fallback.percent-23.0741f)<0.001f);
+    low.stable=false;
+    assert(std::isnan(low.body_fat(180,40,1).percent));
     packet[16]=0;
     raw.receive(packet,sizeof packet,40);
     assert(raw.refresh(40) && raw.manufacturer_hex==expected);

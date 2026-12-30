@@ -216,6 +216,10 @@ sensor:
 
 text_sensor:
   - platform: template
+    name: Körperfett Methode
+    id: fat_method
+    update_interval: never
+  - platform: template
     name: Waage Rohdaten
     id: scale_raw
     icon: mdi:code-tags
@@ -337,7 +341,9 @@ interval:
             id(weight_clothing).publish_state(scale.label());
             id(scale_raw).publish_state(scale.manufacturer_hex);
             id(body_impedance).publish_state(scale.impedance());
-            id(body_fat_estimate).publish_state(scale.body_fat(${scale_height_cm},${scale_age},${scale_male}));
+            const auto fat=scale.body_fat(${scale_height_cm},${scale_age},${scale_male});
+            id(fat_method).publish_state(fat.method);
+            id(body_fat_estimate).publish_state(fat.percent);
             id(body_weight).publish_state(scale.hundredths/100.f);
           }
           if(!scale.refresh(now)) return;
@@ -596,19 +602,14 @@ display:
       if(scale.hundredths) {
         drawn_view=-2;
         const Color accent=scale.stable?mint:sun;
-        const float fat=scale.body_fat(${scale_height_cm},${scale_age},${scale_male});
-        if(std::isfinite(fat)) {
-          char label[40];
-          snprintf(label,sizeof(label),"Körperfett ca. %.1f %%",fat);
-          for(char *p=label;*p;++p) if(*p=='.' && p[1]!=' ') *p=',';
-          text(24,24,sm,ink,left,label);
+        const auto fat=scale.body_fat(${scale_height_cm},${scale_age},${scale_male});
+        if(std::isfinite(fat.percent)) {
+          const int tenths=std::lround(fat.percent*10.f);
+          it.printf(24,23,lg,mint,left,"Körperfett %d,%d %%",tenths/10,tenths%10);
+          it.printf(456,23,sm,sub,right,"%s-Schätzung",fat.method);
         } else {
-          text(24,24,md,ink,left,"Gewicht");
+          text(24,23,md,ink,left,scale.stable?"Körperfett --":"Gewicht");
         }
-        if(scale.impedance_code)
-          it.printf(456,24,md,mint,right,"Impedanz Rohwert %u",unsigned(scale.impedance_code));
-        else
-          text(456,24,md,sub,right,scale.stable?"Impedanz --":"Impedanz ...");
         box(24,46,432,106,card);
         it.printf(222,93,id(weight_font),ink,mid,"%u,%02u",scale.hundredths/100,scale.hundredths%100);
         text(417,117,lg,accent,mid,"kg");
