@@ -32,8 +32,10 @@ struct Scale {
   static constexpr std::size_t company_bytes=2;
   static constexpr std::size_t manufacturer_bytes=company_bytes+payload_size;
   static constexpr std::size_t impedance_offset=12;
-  static constexpr bool is_impedance_byte(std::size_t index){
-    return index==company_bytes+impedance_offset || index==company_bytes+impedance_offset+1;
+  std::string live_hex;
+  uint32_t changed_bytes=0, pending_changes=0;
+  bool byte_changed(std::size_t index) const {
+    return index<manufacturer_bytes && (changed_bytes & (1u<<index));
   }
   std::string manufacturer_hex;
   unsigned hundredths=0;
@@ -45,14 +47,26 @@ struct Scale {
   unsigned last_final=0;
   uint32_t last_packet=0;
 
-  void capture_final(const uint8_t *p){
+  void update_hex(const uint8_t *p){
     // ESPHome strips company ID 0x0100. Restore its two bytes in BLE order.
     static constexpr char hex[]="0123456789ABCDEF";
-    manufacturer_hex="0001";
-    for(std::size_t i=0;i<payload_size;++i){
-      manufacturer_hex+=hex[p[i]>>4];
-      manufacturer_hex+=hex[p[i]&15];
+    const bool first=live_hex.empty();
+    if(first) {
+      live_hex="0001";
+      live_hex.resize(2*manufacturer_bytes);
     }
+    for(std::size_t i=0;i<payload_size;++i){
+      const auto index=i+company_bytes;
+      const auto offset=2*index;
+      const char high=hex[p[i]>>4], low=hex[p[i]&15];
+      if(!first && (live_hex[offset]!=high || live_hex[offset+1]!=low))
+        pending_changes|=1u<<index;
+      live_hex[offset]=high;
+      live_hex[offset+1]=low;
+    }
+  }
+  void capture_final(const uint8_t *p){
+    manufacturer_hex=live_hex;
     impedance_code=(uint16_t(p[impedance_offset]) << 8) | p[impedance_offset+1];
   }
 
@@ -66,6 +80,7 @@ struct Scale {
     // Keep the question tied to the displayed result, including after stepping off.
     if(stable) {
       if(final_value && weight==hundredths) {
+        update_hex(p);
         last_packet=now;
         if(!published && !impedance_code && (p[impedance_offset] || p[impedance_offset+1])) {
           capture_final(p);
@@ -79,6 +94,7 @@ struct Scale {
       return;
     }
     last_final=final_value?weight:0;
+    update_hex(p);
     last_packet=now;
     dirty=dirty || hundredths!=weight || stable!=final_value;
     hundredths=weight;
@@ -130,13 +146,19 @@ struct Scale {
     if(hundredths && !pending() && elapsed(now,since,stable?3000:6000)){
       hundredths=0;
       manufacturer_hex.clear();
+      live_hex.clear();
+      changed_bytes=pending_changes=0;
       impedance_code=0;
       stable=dirty=false;
       published=false;
       clothing=Clothing::Pending;
       return true;
     }
-    const bool changed=dirty;
+    const bool changed=dirty || pending_changes;
+    if(pending_changes) {
+      changed_bytes=pending_changes;
+      pending_changes=0;
+    }
     dirty=false;
     return changed;
   }

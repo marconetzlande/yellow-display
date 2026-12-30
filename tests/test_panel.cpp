@@ -6,11 +6,14 @@ int main(){
     Scale raw;
     uint8_t packet[]={2,3,0x11,2,0,0x0a,0xbc,0xde,0xff,1,0x1f,0xb8,0,0,1,0,0};
     raw.receive(packet,sizeof packet,0);
+    assert(raw.refresh(0) && raw.live_hex=="000102031102000ABCDEFF011FB80000010000");
+    assert(!raw.changed_bytes);
     assert(raw.manufacturer_hex.empty());
     packet[14]=0xa1;
     raw.receive(packet,sizeof packet-1,10);
     assert(raw.manufacturer_hex.empty());
     raw.receive(packet,sizeof packet,20);
+    assert(raw.refresh(20) && raw.changed_bytes==(1u<<16));
     assert(raw.manufacturer_hex=="000102031102000ABCDEFF011FB80000A10000");
     assert(std::string(raw.body_fat(180,40,1).method)=="BMI");
     assert(raw.choose(Clothing::With,21) && !raw.ready_to_publish(22));
@@ -22,12 +25,9 @@ int main(){
     const std::string expected="000102031102000ABCDEFF011FB80285A10FEA";
     assert(raw.manufacturer_hex==expected && raw.impedance()==645 && raw.ready_to_publish(30));
     assert(raw.manufacturer_hex.size()==2*Scale::manufacturer_bytes);
-    std::string highlighted;
-    for(std::size_t i=0;i<Scale::manufacturer_bytes;++i){
-      if(Scale::is_impedance_byte(i)) highlighted+=raw.manufacturer_hex.substr(2*i,2);
-    }
-    assert(highlighted=="0285");
-    assert(!Scale::is_impedance_byte(Scale::manufacturer_bytes));
+    assert(raw.refresh(30) && raw.live_hex==expected);
+    assert(raw.changed_bytes==((1u<<14)|(1u<<15)|(1u<<17)|(1u<<18)));
+    assert(!raw.byte_changed(Scale::manufacturer_bytes));
     raw.published=true;
     assert(!raw.ready_to_publish(31));
     assert(std::fabs(raw.body_fat(180,40,1).percent-35.8418f)<0.001f);
@@ -43,7 +43,15 @@ int main(){
     packet[16]=0;
     raw.receive(packet,sizeof packet,40);
     assert(raw.refresh(40) && raw.manufacturer_hex==expected);
+    assert(raw.live_hex.substr(36)=="00" && raw.changed_bytes==(1u<<18));
+    packet[15]++;
+    raw.receive(packet,sizeof packet,50);
+    packet[12]=0;
+    raw.receive(packet,sizeof packet,60);
+    assert(raw.refresh(60) && raw.changed_bytes==((1u<<17)|(1u<<14)));
+    assert(!raw.dirty && raw.manufacturer_hex==expected && raw.impedance()==645);
     assert(raw.refresh(3021) && raw.manufacturer_hex.empty());
+    assert(raw.live_hex.empty() && !raw.changed_bytes && !raw.pending_changes);
   }
   {
     Scale s;
@@ -66,7 +74,7 @@ int main(){
     assert(s.refresh(500) && s.impedance()==137);
     frame[13]=0;
     s.receive(frame,17,510);
-    assert(!s.refresh(510) && s.impedance()==137);
+    assert(s.refresh(510) && s.byte_changed(15) && s.impedance()==137);
     frame[10]=frame[11]=0;
     s.receive(frame,17,600);
     assert(s.hundredths==8120 && s.pending() && !s.refresh(1000));

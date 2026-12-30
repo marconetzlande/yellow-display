@@ -92,7 +92,7 @@ Das Panel liest die [BLE-Pakete der IF_B7](https://docs.jupiter.au/anko-body-sca
 
 Beim Wiegen wacht das Display auf und zeigt das Gewicht in kg. Bricht die Messung ab, verschwindet der Zwischenwert nach sechs Sekunden ohne neue Messdaten. Nur ein stabiler Endwert löst die Frage **Mit oder ohne Kleidung?** aus. Tippe innerhalb von 30 Sekunden auf **Mit Kleidung** oder **Ohne Kleidung**. Ohne Antwort gilt **Unbekannt**. Die Auswahl erscheint drei Sekunden lang, danach kehrt das Panel zur vorherigen Seite zurück. Bei aktiver Touchsperre ist keine Auswahl möglich.
 
-Sobald das Gewicht stabil ist, zeigt das Panel darunter alle 19 Bytes aus **Waage Rohdaten** in Funkreihenfolge. Die beiden gelb markierten Bytes bilden den Impedanz-Rohwert. Links steht das höherwertige Byte. Die Zeile enthält auch die Bluetooth-Adresse der Waage.
+Das Panel zeigt unter dem Gewicht die 19 Bytes des aktuellen BLE-Pakets in Funkreihenfolge. Das erste Paket der Messung dient als Vergleich. Alle 100 ms zeigt das Panel das jüngste Paket und markiert jedes Byte gelb, das sich seit der letzten Aktualisierung geändert hat. Identische Pakete lassen die Markierungen stehen. Auch Zähler und Prüfsumme können gelb erscheinen. Die letzten Daten bleiben bis zum Ende der Wiegeansicht sichtbar. Die Zeile enthält auch die Bluetooth-Adresse der Waage.
 
 Unter **Verlauf** in Home Assistant kannst du die sechs Sensoren des Gelben Panels zusammen auswählen.
 

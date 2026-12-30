@@ -334,7 +334,7 @@ switch:
     restore_mode: RESTORE_DEFAULT_ON
 
 interval:
-  - interval: 250ms
+  - interval: 100ms
     then:
       - lambda: |-
           const uint32_t now=millis();
@@ -617,12 +617,12 @@ display:
         box(24,46,432,76,card);
         it.printf(211,79,id(weight_font),ink,mid,"%u,%02u",scale.hundredths/100,scale.hundredths%100);
         text(350,94,lg,accent,mid,"kg");
-        if(scale.manufacturer_hex.size()==2*Scale::manufacturer_bytes) {
+        if(scale.live_hex.size()==2*Scale::manufacturer_bytes) {
           for(size_t i=0;i<Scale::manufacturer_bytes;++i) {
             const int x=24+24*int(i);
-            const bool marked=Scale::is_impedance_byte(i);
+            const bool marked=scale.byte_changed(i);
             if(marked) box(x-12,128,24,24,sun);
-            it.printf(x,140,id(hex_font),marked?bg:ink,mid,"%.2s",scale.manufacturer_hex.c_str()+2*i);
+            it.printf(x,140,id(hex_font),marked?bg:ink,mid,"%.2s",scale.live_hex.c_str()+2*i);
           }
         }
         if(scale.pending()) {
